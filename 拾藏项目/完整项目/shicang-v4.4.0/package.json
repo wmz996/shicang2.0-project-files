@@ -1,0 +1,11 @@
+{
+  "name": "micang",
+  "version": "4.4.0",
+  "private": true,
+  "type": "module",
+  "description": "米仓 · 本地优先的个人资料库",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/"
+  }
+}
