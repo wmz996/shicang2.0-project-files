@@ -25,12 +25,14 @@ jobs:
       - name: Package Android test build
         working-directory: 拾藏项目/完整项目/shicang-v020
         run: |
-          zip -r /tmp/shicang-v030-test-build.zip index.html styles.css manifest.webmanifest sw.js icon-192.png icon-512.png icon.svg src
+          mkdir -p /tmp/shicang-v030-test-build
+          cp index.html styles.css manifest.webmanifest sw.js icon-192.png icon-512.png icon.svg /tmp/shicang-v030-test-build/
+          cp -R src /tmp/shicang-v030-test-build/
       - name: Upload test build
         uses: actions/upload-artifact@v4
         with:
           name: shicang-v030-test-build
-          path: /tmp/shicang-v030-test-build.zip
+          path: /tmp/shicang-v030-test-build/
           if-no-files-found: error
       - name: Check JavaScript syntax
         working-directory: 拾藏项目/完整项目/shicang-v020
