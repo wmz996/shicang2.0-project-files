@@ -1,4 +1,4 @@
-// 拾藏 4.0 · 平台适配层
+// 米仓 4.0 · 平台适配层
 //
 // 这一层把「浏览器能力」收在一个文件里：保存文件、系统分享、生成 File。
 // 以后要做成原生小软件（Capacitor / Tauri / React Native WebView），
@@ -31,7 +31,7 @@ export async function saveBlob(blob, name) {
   try {
     const handle = await window.showSaveFilePicker({
       suggestedName: name,
-      types: [{ description: '拾藏文件', accept: { 'application/zip': ['.zip'], 'application/json': ['.json'] } }],
+      types: [{ description: '米仓文件', accept: { 'application/zip': ['.zip'], 'application/json': ['.json'] } }],
     });
     const writable = await handle.createWritable();
     await writable.write(blob);

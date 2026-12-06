@@ -1,5 +1,5 @@
-// 拾藏 4.0 · 数据模型与通用工具
-export const APP_VERSION = '4.0.0';
+// 米仓 4.0 · 数据模型与通用工具
+export const APP_VERSION = '4.1.0';
 export const FORMAT_VERSION = 3;
 export const DB_NAME = 'shicang_library';
 

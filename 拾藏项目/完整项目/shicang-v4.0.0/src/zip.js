@@ -1,4 +1,4 @@
-// 拾藏 4.0 · 轻量 ZIP 读写
+// 米仓 4.0 · 轻量 ZIP 读写
 // 写入：流式计算 CRC，最终用 Blob 片段拼装，不把全部附件复制进内存。
 // 读取：只读中央目录与需要的条目片段，支持 ZIP32 与 deflate。
 const encoder = new TextEncoder();
@@ -149,7 +149,7 @@ export async function readZip(blob, onProgress = () => {}) {
   const count = u16(tv, eocd + 10);
   const cdSize = u32(tv, eocd + 12);
   const cdOffset = u32(tv, eocd + 16);
-  if (count === 0xFFFF || cdOffset === 0xFFFFFFFF) throw new Error('暂不支持 ZIP64 格式的超大压缩包，请使用拾藏导出的分卷备份');
+  if (count === 0xFFFF || cdOffset === 0xFFFFFFFF) throw new Error('暂不支持 ZIP64 格式的超大压缩包，请使用米仓导出的分卷备份');
   if (count > 200000) throw new Error('ZIP 条目数量异常，已停止读取');
   if (cdOffset + cdSize > blob.size) throw new Error('ZIP 中央目录超出文件范围');
 

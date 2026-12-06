@@ -844,6 +844,103 @@ dialog.sheet[open] { display: flex; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { background: var(--danger); }
 
+/* ---------- 4.1 修正与紧凑化 ---------- */
+.editor-sheet > form { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.editor-sheet { overflow: hidden; }
+.sheet-body { min-height: 0; overscroll-behavior: contain; }
+.more-fields[open] { background: var(--card); }
+.confirm-sheet #confirm-body { padding: 20px; }
+#simple-content { padding: 20px; overflow-y: auto; }
+
+/* 附件选择：横向可滑，四张以上不会再被裁掉 */
+.existing-assets {
+  display: flex; gap: 8px; margin-top: 8px;
+  overflow-x: auto; overflow-y: hidden;
+  padding-bottom: 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.asset-thumb {
+  flex: 0 0 100px; width: 100px; aspect-ratio: 1;
+  scroll-snap-align: start;
+  display: flex; flex-direction: column;
+}
+.asset-thumb img { height: 78px; }
+.asset-thumb .file-placeholder { flex: 1; display: grid; place-items: center; gap: 2px; text-align: center; }
+.asset-thumb .file-placeholder small { font-size: 9px; padding: 0 4px; }
+.asset-thumb figcaption {
+  font-size: 9.5px; color: var(--ink-3); padding: 3px 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.asset-thumb .cover-pick { top: auto; bottom: 18px; left: 4px; }
+.asset-thumb.is-cover { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+/* 标签：两行横向滑动，不再铺满屏幕 */
+.tag-chips {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-columns: max-content;
+  gap: 6px;
+  overflow-x: auto; overflow-y: hidden;
+  padding: 2px 2px 6px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 20px), transparent);
+}
+.tag-chips::-webkit-scrollbar { display: none; }
+.tag-more { display: flex; align-items: center; }
+.tag-more .text-btn { font-size: 11.5px; white-space: nowrap; }
+
+/* 卡片更紧凑，把空间留给封面 */
+.record-grid.medium { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 9px; }
+.record-grid.small { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 7px; }
+.record-cover { aspect-ratio: 1 / 1; }
+.record-grid.large .record-cover { aspect-ratio: 4 / 5; }
+.record-body { padding: 8px 9px 9px; }
+.record-body h3 { font-size: 12.5px; line-height: 1.35; }
+.record-body p { font-size: 11px; margin-top: 2px; }
+.record-meta { margin-top: 4px; gap: 5px; font-size: 10.5px; }
+.record-meta span { padding: 1px 5px; }
+.quick-chip { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.quick-bar { padding: 2px 2px 8px; }
+.type-row { margin-top: 2px; }
+
+/* 资料库页隐藏品牌顶栏，用悬浮按钮新增 */
+body[data-view="library"] .topbar { display: none; }
+body[data-view="library"] .main { padding-top: 6px; }
+.fab {
+  position: fixed; right: 16px;
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  z-index: 45;
+  width: 52px; height: 52px; border-radius: 50%;
+  background: var(--ink); color: var(--paper);
+  font-size: 26px; line-height: 1;
+  display: none; place-items: center;
+  box-shadow: 0 10px 26px rgba(40, 30, 20, .26);
+}
+body[data-view="library"] .fab { display: grid; }
+body.has-netlify-badge .bottom-nav { bottom: 30px; }
+body.has-netlify-badge .fab { bottom: calc(114px + env(safe-area-inset-bottom)); }
+body.has-netlify-badge .app-shell { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+
+/* 米仓：头像 */
+.brand-mark { overflow: hidden; padding: 0; }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-row { display: flex; align-items: center; gap: 10px; }
+.avatar-preview {
+  width: 46px; height: 46px; border-radius: 14px; overflow: hidden;
+  background: var(--ink); color: var(--paper);
+  display: grid; place-items: center; font-family: var(--serif); font-size: 22px;
+}
+.avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+
+.category-row { padding-left: calc(var(--depth, 0) * 14px); }
+.tag-dialog-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.tag-sheet .sheet-body { max-height: 58vh; }
+body[data-view="library"] .topbar + .main { padding-top: 0; }
+.fab:active { transform: scale(.96); }
+
 /* 响应式 */
 @media (max-width: 760px) {
   .app-shell { padding: 0 13px calc(82px + env(safe-area-inset-bottom)); }
@@ -861,7 +958,7 @@ dialog.sheet[open] { display: flex; }
     max-height: 94vh;
   }
   .compact-sheet { margin: auto auto 0; }
-  .editor-sheet { height: 94vh; }
+  .editor-sheet { height: 94dvh; }
   .help-layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .help-nav { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; scrollbar-width: none; }
   .help-nav::-webkit-scrollbar { display: none; }

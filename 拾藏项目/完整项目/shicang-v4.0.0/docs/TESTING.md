@@ -10,7 +10,7 @@ npm test
 - `tests/zip.test.js`：UTF-8 文件名与二进制往返、路径穿越拒绝、SHA-256 与 Node `crypto` 对照、增量分块一致性、空文件。
 - 需要 Node 18+（用到全局 `Blob` 与 `node:test`）。
 
-## 4.0.0 手动验收记录
+## 4.1.0 手动验收记录
 
 以下均在本地静态服务器 + Chromium 中实际走通：
 

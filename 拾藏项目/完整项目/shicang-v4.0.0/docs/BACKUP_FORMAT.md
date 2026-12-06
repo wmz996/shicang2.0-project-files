@@ -4,11 +4,11 @@
 
 | 场景 | 名称 |
 | --- | --- |
-| 整库单包 | `拾藏备份-YYYY-MM-DD.zip` |
-| 整库分卷 | `拾藏备份-YYYY-MM-DD-第N卷共M卷.zip` |
-| 所选记录 | `拾藏导出-<标题或条数>-YYYY-MM-DD.zip` |
-| 仅数据 | `拾藏数据-YYYY-MM-DD.json` |
-| 诊断 | `拾藏诊断-YYYY-MM-DD.json` |
+| 整库单包 | `米仓备份-YYYY-MM-DD.zip` |
+| 整库分卷 | `米仓备份-YYYY-MM-DD-第N卷共M卷.zip` |
+| 所选记录 | `米仓导出-<标题或条数>-YYYY-MM-DD.zip` |
+| 仅数据 | `米仓数据-YYYY-MM-DD.json` |
+| 诊断 | `米仓诊断-YYYY-MM-DD.json` |
 
 ## ZIP 内容
 

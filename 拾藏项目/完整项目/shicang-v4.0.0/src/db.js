@@ -1,4 +1,4 @@
-// 拾藏 4.0 · IndexedDB 访问层
+// 米仓 4.0 · IndexedDB 访问层
 // 关键设计：附件元数据（assets）与二进制（blobs）分库存储。
 // 列表页只读元数据，绝不把全部图片/视频二进制读进内存。
 import { DB_NAME } from './model.js';
@@ -70,7 +70,7 @@ export async function initDB() {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('无法打开本地数据库'));
-    req.onblocked = () => reject(new Error('数据库升级被其他页面阻止。请关闭其它拾藏页面后重试。'));
+    req.onblocked = () => reject(new Error('数据库升级被其他页面阻止。请关闭其它米仓页面后重试。'));
   });
   db.onversionchange = () => { db.close(); db = null; };
   return db;
