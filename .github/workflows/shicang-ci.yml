@@ -47,6 +47,7 @@ jobs:
           cp index.html styles.css manifest.webmanifest sw.js icon-192.png icon-512.png icon.svg /tmp/micang-v030-test-build/
           cp -R src /tmp/micang-v030-test-build/
           cp -R vendor /tmp/micang-v030-test-build/
+          cp -R downloads /tmp/micang-v030-test-build/
       - name: Upload test build
         uses: actions/upload-artifact@v4
         with:
