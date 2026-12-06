@@ -13,3 +13,17 @@ test('incremental SHA-256 is independent of chunk boundaries',()=>{
   const chunks=new Sha256();for(let i=0;i<bytes.length;i+=7)chunks.update(bytes.subarray(i,i+7));
   assert.equal(chunks.digest(),whole);
 });
+
+import { createHash } from 'node:crypto';
+
+test('incremental SHA-256 matches Node crypto across padding boundaries and large chunks',()=>{
+  for(const size of [1,2,55,56,57,63,64,65,127,128,129,1024,1024*1024]){
+    const bytes=Uint8Array.from({length:size},(_,i)=>(i*31+size)%256);
+    const expected=createHash('sha256').update(bytes).digest('hex');
+    for(const chunkSize of [1,7,63,64,65,4093]){
+      const hash=new Sha256();
+      for(let offset=0;offset<bytes.length;offset+=chunkSize)hash.update(bytes.subarray(offset,offset+chunkSize));
+      assert.equal(hash.digest(),expected,'size='+size+', chunkSize='+chunkSize);
+    }
+  }
+});
