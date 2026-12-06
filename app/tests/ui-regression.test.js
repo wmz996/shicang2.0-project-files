@@ -17,7 +17,7 @@ test('category management defines its descendant-count matcher', () => {
 });
 
 test('legacy import attempts to create portable video preview assets', () => {
-  assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets\)/);
+  assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets,newTags\)/);
   assert.match(app, /async function addLegacyVideoThumbnails\(bundle\)/);
   assert.match(app, /await addLegacyVideoThumbnails\(prepared\.bundle\)/);
 });
@@ -48,7 +48,7 @@ test('backup import routes v3 ZIP64 files through the ZIP64 reader', () => {
   assert.doesNotMatch(app, /旧版 ZIP \/ JSON 兼容导入一次只能选择一个文件/);
 });
 
-test('record and new attachments are written atomically', () => {
+test('record, new attachments and newly-created tags are written atomically', () => {
   assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets\)/);
   assert.match(app, /categoryDescendantIds,canMoveCategory\} from '\.\/model\.js'/);
 });

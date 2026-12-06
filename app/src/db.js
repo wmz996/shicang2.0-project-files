@@ -72,11 +72,13 @@ export async function putMany(store,values) {
 }
 
 /** Save a record and all of its newly added assets in one IndexedDB transaction. */
-export async function putRecordWithAssets(record,assets=[]) {
-  const tx=db.transaction(['records','assets'],'readwrite');
+export async function putRecordWithAssets(record,assets=[],tags=[]) {
+  const tx=db.transaction(['records','assets','tags'],'readwrite');
   try {
     const assetStore=tx.objectStore('assets');
     for(const asset of assets)assetStore.put(asset);
+    const tagStore=tx.objectStore('tags');
+    for(const tag of tags)tagStore.put(tag);
     tx.objectStore('records').put(record);
     await transactionDone(tx);
   } catch(error) {

@@ -62,13 +62,17 @@ test('record and attachments commit atomically; a failed record cannot leave orp
   await db.initDB();
   await assert.rejects(()=>db.putRecordWithAssets(
     {title:'missing key path'},
-    [{id:'orphan-candidate',name:'large-video.mp4',blob:new Blob(['video'])}]
+    [{id:'orphan-candidate',name:'large-video.mp4',blob:new Blob(['video'])}],
+    [{id:'orphan-tag',name:'should-roll-back'}]
   ));
   assert.equal(await db.get('assets','orphan-candidate'),undefined);
+  assert.equal(await db.get('tags','orphan-tag'),undefined);
   await db.putRecordWithAssets(
     {id:'atomic-record',title:'saved',assetIds:['atomic-asset']},
-    [{id:'atomic-asset',name:'sample.jpg',blob:new Blob(['image'])}]
+    [{id:'atomic-asset',name:'sample.jpg',blob:new Blob(['image'])}],
+    [{id:'atomic-tag',name:'saved-tag'}]
   );
   assert.equal((await db.get('records','atomic-record')).assetIds[0],'atomic-asset');
   assert.equal((await db.get('assets','atomic-asset')).blob.size,5);
+  assert.equal((await db.get('tags','atomic-tag')).name,'saved-tag');
 });
