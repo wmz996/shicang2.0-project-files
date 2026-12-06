@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as zip from '@zip.js/zip.js';
-import { writeBackupArchiveV3, serializeBackupManifestV3 } from '../src/services/backup-archive-v3.js';
+import { writeBackupArchiveV3, readBackupArchiveV3, serializeBackupManifestV3 } from '../src/services/backup-archive-v3.js';
 
 const bundle = () => ({
   records:[{id:'r1',title:'大文件测试',type:'video',assetIds:['a1'],coverAssetId:'a1',tagIds:[],categoryId:'c2'}],
@@ -76,4 +76,12 @@ test('v3 archive supports split ZIP output and reads volumes in order',async()=>
     const restored=await asset.getData(new zip.Uint8ArrayWriter());
     assert.deepEqual(restored,payload);
   } finally { await reader.close(); }
+});
+
+test('v3 archive reader rejects Windows-style backslash paths',async()=>{
+  const output=new zip.BlobWriter('application/zip');
+  const writer=new zip.ZipWriter(output);
+  await writer.add('..\\\\evil.txt',new zip.TextReader('bad'));
+  const blob=await writer.close();
+  await assert.rejects(()=>readBackupArchiveV3(new zip.BlobReader(blob),{zip}),/不安全的文件路径/);
 });
