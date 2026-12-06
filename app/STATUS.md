@@ -30,8 +30,8 @@
 
 ## 数据与交接
 
-- 根目录源码是权威版本；`source-code/` 是独立源码副本，不含用户收藏附件。
-- `npm run build` 会生成设置页实际使用的 `downloads/source-code.zip` 与 `downloads/developer-handoff.zip`；CI 已逐一打开 ZIP 检查内容，并将下载包包含在 Android 测试构建 artifact 中。
+- `src/` 是唯一权威源码；应用内源码 ZIP 从当前源码、测试、脚本和运行文件自动生成，不再维护手工镜像目录。
+- `npm run build` 会生成设置页使用的 `downloads/source-code.zip` 与 `downloads/developer-handoff.zip`；CI 会逐一打开 ZIP 检查内容，并将下载包包含在 Android 测试构建 artifact 中。
 - ZIP64 备份包含 records、assets、categories、tags、fieldDefinitions、savedViews、meta、syncMeta。
 - 用户确认当前没有正式收藏数据需要迁移；新版空白数据库起步。旧版 ZIP 兼容导入仍保留。
 - `docs/` 包含实施规格、基线审计和数据模型文档；README/AI handoff 说明独立开发接手方式。
@@ -127,3 +127,13 @@
 - 用户应使用本轮最新构建，不要再用此前 `47662763570` 构建。
 - Android 实测仍未完成；几百 MB 视频能否成功写入取决于设备/浏览器可用空间，不能承诺固定容量。
 - 如果旧测试库中确实留有未关联附件，先运行「数据中心 → 资料检查」；若列出未关联附件，再使用恢复按钮。不要清理网站数据。
+
+
+## 仓库整理（2026-12-07）
+
+- 当前工程统一位于仓库根目录的 `app/`。
+- 源码和交接下载包由构建脚本从权威源码与当前文档生成，不维护重复目录。
+- 原始 0.2.0 项目压缩包保存在仓库根目录 `archives/`。
+- Service Worker 导航请求优先获取网络最新 HTML，离线时才回退缓存页面；脚本/样式请求不再错误回退到 HTML；更新时绕过 HTTP 缓存预取资源。
+- 已打开的旧页面在新 Service Worker 安装完成后会提示刷新，不自动强制重载，以免中断用户操作。
+- Android 真机复测未完成。
