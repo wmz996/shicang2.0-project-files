@@ -23,3 +23,42 @@ export function normalizeTag(raw={}) { return {id:raw.id||uid(),name:cleanText(r
 export function normalizeAsset(raw={}) { return {id:raw.id||uid(),name:cleanText(raw.name,240)||'attachment',mime:cleanText(raw.mime,120)||'application/octet-stream',size:Number(raw.size)||0,sha256:raw.sha256||null,createdAt:raw.createdAt||now(),blob:raw.blob||null,thumbnailBlob:raw.thumbnailBlob||null}; }
 export function formatSize(n) { if(n<1024)return `${n} B`;if(n<1048576)return `${(n/1024).toFixed(1)} KB`;if(n<1073741824)return `${(n/1048576).toFixed(1)} MB`;return `${(n/1073741824).toFixed(2)} GB`; }
 export function dateLabel(s) { if(!s)return '';const d=new Date(s);return Number.isNaN(+d)?'':`${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`; }
+
+/** Return a full category path while tolerating missing parents and malformed cycles. */
+export function categoryPath(categories, categoryId) {
+  const byId = new Map(categories.map(c => [c.id, c]));
+  const parts = [];
+  const seen = new Set();
+  let current = byId.get(categoryId);
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    if (current.name) parts.push(current.name);
+    current = current.parentId ? byId.get(current.parentId) : null;
+  }
+  return parts.reverse().join(' / ');
+}
+
+/** Return a category and all descendants, without looping on malformed trees. */
+export function categoryDescendantIds(categories, categoryId) {
+  const children = new Map();
+  for (const c of categories) {
+    if (!children.has(c.parentId || null)) children.set(c.parentId || null, []);
+    children.get(c.parentId || null).push(c.id);
+  }
+  const found = new Set();
+  const pending = [categoryId];
+  while (pending.length) {
+    const id = pending.pop();
+    if (!id || found.has(id)) continue;
+    found.add(id);
+    for (const childId of children.get(id) || []) pending.push(childId);
+  }
+  return found;
+}
+
+export function canMoveCategory(categories, categoryId, newParentId) {
+  if (newParentId == null || newParentId === '') return true;
+  if (newParentId === categoryId) return false;
+  if (!categories.some(c => c.id === newParentId)) return false;
+  return !categoryDescendantIds(categories, categoryId).has(newParentId);
+}
