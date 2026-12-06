@@ -15,7 +15,7 @@ import {
 import { DOC_SECTIONS, docAsMarkdown, allDocsMarkdown } from './docs.js';
 import { sha256, buildZip } from './zip.js';
 import {
-  downloadBlob, saveBlob, canShareFiles, shareFiles, shareSupport, shareText, saveBlobsToFolder,
+  downloadBlob, saveBlob, canShareFiles, shareFiles, prepareShareFiles, sharePreparedFiles, shareSupport, shareText, saveBlobsToFolder,
 } from './platform.js';
 import {
   formatDuration, probeVideo, grabFrames, clipVideo, canClipVideo,
@@ -28,7 +28,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 
 const APP_URL = 'https://wmz996.github.io/shicang2.0-project-files/';
 const REPO_URL = 'https://github.com/wmz996/shicang2.0-project-files';
-const RELEASE_URL = `${REPO_URL}/releases/tag/v4.2.0`;
+const RELEASE_URL = `${REPO_URL}/releases/tag/v4.3.0`;
 const PAGE_SIZE = 48;
 const DEFAULT_SHORTCUTS = [
   { id: 'sc-all', label: '全部', icon: '▦', kind: 'filter', filter: {} },
@@ -63,6 +63,8 @@ const state = {
   exportMode: 'full', exportParts: [],
   filterGroups: DEFAULT_FILTER_GROUPS.slice(),
   filterField: '',
+  fieldNames: [],
+  tagGroups: [],
   editorHidden: new Set(),
   collapsedCats: new Set(), collapsedTags: new Set(),
   chapters: [], chapterPick: new Set(), importingText: false,
@@ -287,8 +289,10 @@ function renderLibrary() {
     if (state.rights && r.content.rights !== state.rights) return false;
     if (state.rating && (r.content.rating || 0) < state.rating) return false;
     if (state.filterField) {
-      const [name, value] = state.filterField.split('\u0000');
-      if (!(r.fields || []).some(f => f.name === name && f.value === value)) return false;
+      let name = '';
+      let value = '';
+      try { [name, value] = JSON.parse(state.filterField); } catch { [name, value] = state.filterField.split('\u0000'); }
+      if (!(r.fields || []).some(f => f.name === name && (value === '*' ? Boolean(f.value) : f.value === value))) return false;
     }
     if (state.activeTags.size && ![...state.activeTags].every(id => r.tagIds.includes(id))) return false;
     if (query && !recordText(r).includes(query)) return false;
@@ -437,7 +441,7 @@ function renderManage() {
 
   // 标签分组：按「A / B / C」的多层路径渲染，每一层都能折叠
   const used = group => state.tags.filter(t => groupAncestors(t.group || '未分组').includes(group));
-  const groupSet = new Set();
+  const groupSet = new Set(state.tagGroups);
   for (const tag of state.tags) for (const path of groupAncestors(tag.group || '未分组')) groupSet.add(path);
   const groups = [...groupSet].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
   const visibleGroups = groups.filter(path => !groupAncestors(path).slice(0, -1).some(parent => state.collapsedTags.has(parent)));
@@ -451,11 +455,17 @@ function renderManage() {
     return `<div class="tag-group-head ${collapsed ? 'collapsed' : ''}" style="--depth:${depth}">
         <button class="tree-toggle" data-toggle-tag-group="${esc(path)}" ${hasChildren || own.length ? '' : 'disabled'}>${collapsed ? '▸' : '▾'}</button>
         <b>${esc(name)}</b><small>${tags.length} 个标签</small>
-        <button class="mini-link" data-add-tag-to-group="${esc(path)}">＋</button>
+        <span class="row-actions">
+          <button data-add-tag-to-group="${esc(path)}">＋标签</button>
+          <button data-add-tag-subgroup="${esc(path)}">＋子组</button>
+          <button data-rename-tag-group="${esc(path)}">改名</button>
+          <button data-delete-tag-group="${esc(path)}">删除</button>
+        </span>
       </div>
       ${collapsed ? '' : own.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')).map(t => `<div class="tag-row" style="--depth:${depth + 1}"><b>${esc(t.name)}</b><small>${state.records.filter(r => isLive(r) && r.tagIds.includes(t.id)).length} 条</small><span><button data-edit-tag="${esc(t.id)}">编辑</button><button data-delete-tag="${esc(t.id)}">删除</button></span></div>`).join('')}`;
   }).join('');
   $('#tag-list').innerHTML = tagRows || '<p class="hint">还没有标签。</p>';
+  renderTagGroupOptions();
 }
 
 function renderStats() {
@@ -555,20 +565,28 @@ function syncFilterInputs() {
   renderFilterGroups();
 }
 
+function allFieldNames() {
+  const names = new Set(state.fieldNames.filter(Boolean));
+  for (const r of state.records.filter(isLive)) {
+    for (const f of r.fields || []) if (f.name) names.add(f.name);
+  }
+  return [...names];
+}
 function filterFieldOptions() {
   const seen = new Map();
+  for (const name of allFieldNames()) seen.set(JSON.stringify([name, '*']), `字段：${name}（有值即可）`);
   for (const r of state.records.filter(isLive)) {
     for (const f of r.fields || []) {
       if (!f.name || !f.value) continue;
-      seen.set(`${f.name}\u0000${f.value}`, `${f.name}：${f.value.length > 18 ? `${f.value.slice(0, 18)}…` : f.value}`);
+      seen.set(JSON.stringify([f.name, f.value]), `${f.name}：${f.value.length > 16 ? `${f.value.slice(0, 16)}…` : f.value}`);
     }
   }
-  return [...seen.entries()].slice(0, 120).map(([value, label]) => [value, label]);
+  return [...seen.entries()].slice(0, 160).map(([value, label]) => [value, label]);
 }
 
 function filterGroupControl(key) {
   const label = FILTER_DIMENSIONS[key]?.label || key;
-  const head = `<span>${esc(label)}</span>`;
+  const head = `<span>${esc(label)}<button type="button" class="filter-reset" data-reset-filter="${key}" aria-label="只重置这一项" title="只重置这一项">×</button></span>`;
   if (key === 'type') {
     const options = [['all', '全部类型'], ...Object.entries(TYPES).map(([value, t]) => [value, t.short])];
     return `<label class="filter-field">${head}<select data-filter-key="type">${options.map(([value, text]) => `<option value="${esc(value)}" ${state.type === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
@@ -599,10 +617,50 @@ function filterGroupControl(key) {
   return `<label class="filter-field">${head}<select data-filter-key="tag"><option value="">${state.activeTags.size > 1 ? `已选 ${state.activeTags.size} 个` : '所有标签'}</option>${tags.map(t => `<option value="${esc(t.id)}" ${current === t.id ? 'selected' : ''}>${esc(t.group && t.group !== '未分组' ? `${t.group} / ${t.name}` : t.name)}</option>`).join('')}</select></label>`;
 }
 
+function resetFilterKey(key) {
+  state.page = 1;
+  state.activeShortcut = '';
+  if (key === 'type') state.type = 'all';
+  else if (key === 'category') state.category = '';
+  else if (key === 'status') state.status = '';
+  else if (key === 'rights') state.rights = '';
+  else if (key === 'sort') state.sort = 'updated';
+  else if (key === 'rating') state.rating = 0;
+  else if (key === 'field') state.filterField = '';
+  else if (key === 'tag') state.activeTags = new Set();
+  renderLibrary();
+}
+
+function activeFilterChips() {
+  const chips = [];
+  if (state.type !== 'all') chips.push(['type', `类型：${TYPES[state.type]?.short || state.type}`]);
+  if (state.category) chips.push(['category', `分类：${categoryPath(catOf(state.category))}`]);
+  if (state.status) chips.push(['status', `状态：${STATUS.find(x => x[0] === state.status)?.[1] || state.status}`]);
+  if (state.rights) chips.push(['rights', `版权：${RIGHTS.find(x => x[0] === state.rights)?.[1] || state.rights}`]);
+  if (state.rating) chips.push(['rating', `评分 ≥ ${state.rating}`]);
+  if (state.filterField) {
+    let name = '';
+    let value = '';
+    try { [name, value] = JSON.parse(state.filterField); } catch { [name, value] = state.filterField.split('\u0000'); }
+    chips.push(['field', value === '*' ? `字段：${name}` : `字段：${name} = ${value.length > 12 ? `${value.slice(0, 12)}…` : value}`]);
+  }
+  for (const id of state.activeTags) {
+    const tag = tagOf(id);
+    if (tag) chips.push([`tag:${id}`, `标签：${tag.name}`]);
+  }
+  return chips.map(([key, label]) => `<button class="filter-chip" data-chip-filter="${esc(key)}" title="取消这一项">${esc(label)}<i>×</i></button>`).join('');
+}
+
 function renderFilterGroups() {
   const grid = $('#filter-groups');
   if (!grid) return;
   grid.innerHTML = state.filterGroups.map(filterGroupControl).join('');
+  const chips = $('#active-filter-chips');
+  if (chips) {
+    const html = activeFilterChips();
+    chips.innerHTML = html;
+    chips.classList.toggle('hidden', !html);
+  }
 }
 
 function renderShortcutList() {
@@ -789,6 +847,26 @@ function renderLayoutSummary() {
   el.textContent = hidden.length ? `已隐藏：${hidden.join('、')}。自定义字段与备注口子仍保留。` : '全部字段都显示。备注固定在编辑页最底部。';
 }
 
+function renderFieldNames() {
+  const box = $('#field-name-list');
+  if (!box) return;
+  box.innerHTML = state.fieldNames.length
+    ? state.fieldNames.map(name => `<span class="field-chip">${esc(name)}<button type="button" data-remove-field-name="${esc(name)}" aria-label="删除">×</button></span>`).join('')
+    : '<p class="hint">还没有。加几个常用名字，编辑时点一下就能填，筛选里也能直接用。</p>';
+  const list = $('#field-name-options');
+  if (list) list.innerHTML = state.fieldNames.map(name => `<option value="${esc(name)}"></option>`).join('');
+}
+
+async function addFieldName(name) {
+  const clean = String(name || '').trim().slice(0, 40);
+  if (!clean) return;
+  if (!state.fieldNames.includes(clean)) {
+    state.fieldNames.push(clean);
+    await setMeta('fieldNames', state.fieldNames);
+  }
+  renderFieldNames();
+}
+
 function applyEditorLayout() {
   const hide = key => state.editorHidden.has(key);
   const map = {
@@ -847,7 +925,7 @@ function addCustomFieldRow(name = '', value = '', type = 'text') {
   row.dataset.name = name;
   row.dataset.value = value;
   row.dataset.type = type;
-  row.innerHTML = `<input class="cf-name" data-field-part="name" placeholder="字段名，例如 出版社" value="${esc(name)}" autocomplete="off">
+  row.innerHTML = `<input class="cf-name" data-field-part="name" placeholder="字段名，例如 出版社" value="${esc(name)}" autocomplete="off" list="field-name-options">
     <input class="cf-value" data-field-part="value" placeholder="值" value="${esc(value)}" autocomplete="off">
     <button type="button" class="cf-remove" data-remove-field aria-label="删除字段">×</button>`;
   box.appendChild(row);
@@ -1339,6 +1417,12 @@ async function saveEditor(event) {
     }
     // 自定义字段与章节：固定表单之外的两个口子
     record.fields = readCustomFields();
+    const newNames = record.fields.map(f => f.name).filter(name => !state.fieldNames.includes(name));
+    if (newNames.length) {
+      state.fieldNames.push(...newNames);
+      await setMeta('fieldNames', state.fieldNames);
+      renderFieldNames();
+    }
     if (type === 'text') {
       if (state.chapters.length) {
         const picked = state.chapters.filter((_, index) => state.chapterPick.has(index));
@@ -1534,7 +1618,7 @@ function dialogForm({ title, description = '', fields, submitText = '保存' }) 
       <form id="mini-form">
         ${fields.map(field => `<label class="field"><span>${esc(field.label)}</span>${field.type === 'select'
           ? `<select name="${esc(field.name)}">${field.options.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(field.value ?? '') ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
-          : `<input name="${esc(field.name)}" value="${esc(field.value ?? '')}" placeholder="${esc(field.placeholder || '')}" ${field.required ? 'required' : ''} autocomplete="off">`}</label>`).join('')}
+          : `<input name="${esc(field.name)}" value="${esc(field.value ?? '')}" placeholder="${esc(field.placeholder || '')}" ${field.required ? 'required' : ''} autocomplete="off"${field.datalist ? ` list="${esc(field.name)}-options"` : ''}>${field.datalist ? `<datalist id="${esc(field.name)}-options">${field.datalist.map(v => `<option value="${esc(v)}"></option>`).join('')}</datalist>` : ''}`}</label>`).join('')}
         <div class="compact-actions"><button type="button" class="secondary-btn" id="mini-cancel">取消</button><button type="submit" class="primary-btn">${esc(submitText)}</button></div>
       </form>`;
     const close = value => {
@@ -1592,13 +1676,77 @@ async function deleteCategory(id) {
   toast('分类已删除');
 }
 
-async function addTag(id = null) {
+function renderTagGroupOptions() {
+  const list = $('#tag-group-options');
+  if (list) list.innerHTML = tagGroupPaths().map(path => `<option value="${esc(path)}"></option>`).join('');
+}
+
+function tagGroupPaths() {
+  const set = new Set(state.tagGroups);
+  for (const tag of state.tags) for (const path of groupAncestors(tag.group || '未分组')) set.add(path);
+  return [...set].filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+}
+
+async function addTagGroup(parentPath = '') {
+  const values = await dialogForm({
+    title: parentPath ? '添加子分组' : '添加标签分组',
+    description: parentPath ? `归属在「${parentPath}」下，可以继续往下分层` : '分组可以多层，像文件夹一样；标签本身放在最里面一层。',
+    fields: [{ name: 'name', label: '分组名称', required: true, placeholder: '例如：风格、来源、朝代' }],
+  });
+  if (!values?.name?.trim()) return;
+  const name = values.name.trim().replace(/\s*\/\s*/g, '·');
+  const path = parentPath ? `${parentPath} / ${name}` : name;
+  if (tagGroupPaths().includes(path)) { toast('这个分组已经存在'); return; }
+  state.tagGroups.push(path);
+  await setMeta('tagGroups', state.tagGroups);
+  await refresh();
+  toast(`已添加分组「${path}」`);
+}
+
+async function renameTagGroup(path) {
+  const parts = groupParts(path);
+  const parent = parts.slice(0, -1).join(' / ');
+  const values = await dialogForm({
+    title: '重命名分组',
+    description: `「${path}」下的子分组和标签会一起改名。`,
+    fields: [{ name: 'name', label: '新名称', value: parts.slice(-1)[0], required: true }],
+  });
+  if (!values?.name?.trim()) return;
+  const newPath = parent ? `${parent} / ${values.name.trim()}` : values.name.trim();
+  if (newPath === path) return;
+  const affected = state.tags.filter(t => (t.group || '未分组') === path || (t.group || '').startsWith(`${path} / `));
+  for (const tag of affected) {
+    const group = (tag.group || '') === path ? newPath : `${newPath}${tag.group.slice(path.length)}`;
+    await put('tags', { ...tag, group, updatedAt: now() });
+  }
+  state.tagGroups = tagGroupPaths().map(g => (g === path || g.startsWith(`${path} / `)) ? `${newPath}${g.slice(path.length)}` : g);
+  await setMeta('tagGroups', state.tagGroups);
+  await refresh();
+  toast('分组已改名');
+}
+
+async function deleteTagGroup(path) {
+  const parts = groupParts(path);
+  const parent = parts.slice(0, -1).join(' / ');
+  const tags = state.tags.filter(t => (t.group || '未分组') === path || (t.group || '').startsWith(`${path} / `));
+  if (!await askConfirm(`删除分组「${path}」？\n下面 ${tags.length} 个标签会移到「${parent || '未分组'}」，收藏不受影响。`)) return;
+  for (const tag of tags) {
+    const group = parent || '未分组';
+    await put('tags', { ...tag, group, updatedAt: now() });
+  }
+  state.tagGroups = tagGroupPaths().filter(g => g !== path && !g.startsWith(`${path} / `));
+  await setMeta('tagGroups', state.tagGroups);
+  await refresh();
+  toast('分组已删除');
+}
+
+async function addTag(id = null, presetGroup = '') {
   const old = id ? tagOf(id) : null;
   const values = await dialogForm({
     title: old ? '编辑标签' : '添加标签',
     fields: [
       { name: 'name', label: '标签名称', value: old?.name || '', required: true, placeholder: '例如：汉服' },
-      { name: 'group', label: '分组（可空）', value: old?.group === '未分组' ? '' : old?.group || '', placeholder: '例如：风格、来源' },
+      { name: 'group', label: '分组（可空，支持多层）', value: old ? (old.group === '未分组' ? '' : old.group || '') : presetGroup, placeholder: '例如：风格 / 传统 / 汉服', datalist: tagGroupPaths() },
     ],
   });
   if (!values?.name?.trim()) return;
@@ -1780,14 +1928,16 @@ function renderExportResult(parts) {
   result.classList.remove('hidden');
   $('#start-export').classList.add('hidden');
   const canShare = canShareFiles();
+  state.exportShareFiles = canShare ? prepareShareFiles(parts) : [];
+  const support = shareSupport();
   result.innerHTML = `<h3>导出完成</h3>
     <p>共 ${parts.length} 个文件，合计 ${formatSize(parts.reduce((s, p) => s + p.size, 0))}。请保存到其他位置，不要只留在浏览器里。</p>
     ${parts.map((p, i) => `<div class="file-row"><b>${esc(p.name)}</b><small>${formatSize(p.size)}</small><button class="ghost-btn" data-save-part="${i}">保存</button></div>`).join('')}
     <div class="result-actions">
       ${parts.length > 1 ? '<button class="primary-btn compact" id="save-all-parts">保存全部</button>' : '<button class="primary-btn compact" id="save-all-parts">保存文件</button>'}
-      ${canShare ? '<button class="secondary-btn" id="share-parts">分享 / 存到网盘</button>' : ''}
+      ${canShare ? '<button class="secondary-btn" id="share-parts">分享到其他应用 / 网盘</button>' : support === 'folder' ? '<button class="secondary-btn" id="share-folder">保存到文件夹…</button>' : ''}
     </div>
-    <p class="hint" style="margin-top:8px">手机上没有分享按钮时，说明当前浏览器不支持系统分享；可以直接保存后在文件管理器里移动。</p>`;
+    <p class="hint" style="margin-top:8px">${canShare ? '点「分享」会打开系统分享面板，可以直接选微信、网盘或邮件。桌面浏览器有时只在安装对应应用后才会出现面板。' : '这个浏览器不提供文件分享面板（桌面 Chrome / Edge 常见）。可以保存文件后从文件管理器分享，或换手机浏览器打开同一页面导出。'}</p>`;
 }
 
 async function deliverExport(parts, message) {
@@ -1855,7 +2005,7 @@ async function handleImport(files) {
     await commitPreparedImport(prepared);
     await refresh();
     message.className = 'inline-message';
-    message.textContent = `导入完成：${counts.records} 条记录、${counts.assets} 个附件。`;
+    message.innerHTML = `<b>导入完成：${counts.records} 条记录、${counts.assets} 个附件。</b>${notes.length ? `<br><small>${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条` : ''}</small>` : ''}`;
     toast('导入完成');
   } catch (error) {
     console.error(error);
@@ -2005,6 +2155,26 @@ function bindEvents() {
     else if (key === 'tag') state.activeTags = value ? new Set([value]) : new Set();
     renderLibrary();
   });
+  $('#filter-groups').addEventListener('click', event => {
+    const btn = event.target.closest('[data-reset-filter]');
+    if (!btn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const key = btn.dataset.resetFilter;
+    resetFilterKey(key);
+    toast(`已重置「${FILTER_DIMENSIONS[key]?.label || key}」`);
+  });
+  $('#active-filter-chips')?.addEventListener('click', event => {
+    const chip = event.target.closest('[data-chip-filter]');
+    if (!chip) return;
+    const key = chip.dataset.chipFilter;
+    if (key.startsWith('tag:')) {
+      state.activeTags.delete(key.slice(4));
+      renderLibrary();
+      return;
+    }
+    resetFilterKey(key);
+  });
   $('#edit-filter-groups').onclick = openFilterGroupDialog;
   $('#save-filter-shortcut').onclick = async () => {
     const filter = {};
@@ -2076,6 +2246,21 @@ function bindEvents() {
       else state.selected.add(id);
       renderLibrary();
     } else openDetail(id);
+  });
+  // 键盘：/ 或 Ctrl/⌘+F 聚焦搜索；Esc 关闭最上层弹窗（参考 Raindrop / Eagle 的快速定位习惯）
+  document.addEventListener('keydown', event => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName) || event.target?.isContentEditable;
+    if (!typing && (event.key === '/' || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f'))) {
+      event.preventDefault();
+      switchView('library');
+      $('#search').focus();
+      $('#search').select();
+      return;
+    }
+    if (event.key === 'Escape') {
+      const open = [...document.querySelectorAll('dialog[open]')].pop();
+      if (open) open.close();
+    }
   });
   $('#record-grid').addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -2184,11 +2369,23 @@ function bindEvents() {
       }
     }
     if (action === 'share') {
+      const cacheKey = record.id;
+      if (state.detailShareKey === cacheKey && state.detailShareFiles?.length) {
+        const shared = await sharePreparedFiles(state.detailShareFiles, record.title);
+        if (shared) return;
+      }
       const parts = [];
       for (const id of record.assetIds) {
         const meta = assetOf(id);
         const blob = await getBlob(id);
         if (meta && blob) parts.push({ blob, name: meta.name });
+      }
+      const files = prepareShareFiles(parts);
+      if (files.length) {
+        state.detailShareFiles = files;
+        state.detailShareKey = cacheKey;
+        toast('附件已备好，再点一次「分享附件」就能选应用', 3500);
+        return;
       }
       const support = await shareFiles(parts, record.title);
       if (!support) {
@@ -2242,6 +2439,7 @@ function bindEvents() {
   // 分类标签
   $('#add-category').onclick = () => addCategory();
   $('#add-tag').onclick = () => addTag();
+  $('#add-tag-group').onclick = () => addTagGroup();
   $('#category-list').addEventListener('click', event => {
     const add = event.target.closest('[data-add-child]');
     const edit = event.target.closest('[data-edit-category]');
@@ -2265,6 +2463,9 @@ function bindEvents() {
     const del = event.target.closest('[data-delete-tag]');
     const toggle = event.target.closest('[data-toggle-tag-group]');
     const addIn = event.target.closest('[data-add-tag-to-group]');
+    const sub = event.target.closest('[data-add-tag-subgroup]');
+    const rename = event.target.closest('[data-rename-tag-group]');
+    const delGroup = event.target.closest('[data-delete-tag-group]');
     if (toggle) {
       const path = toggle.dataset.toggleTagGroup;
       state.collapsedTags.has(path) ? state.collapsedTags.delete(path) : state.collapsedTags.add(path);
@@ -2273,6 +2474,9 @@ function bindEvents() {
       return;
     }
     if (addIn) { addTag(null, addIn.dataset.addTagToGroup); return; }
+    if (sub) { addTagGroup(sub.dataset.addTagSubgroup); return; }
+    if (rename) { renameTagGroup(rename.dataset.renameTagGroup); return; }
+    if (delGroup) { deleteTagGroup(delGroup.dataset.deleteTagGroup); return; }
     if (edit) addTag(edit.dataset.editTag);
     if (del) deleteTag(del.dataset.deleteTag);
   });
@@ -2321,8 +2525,23 @@ function bindEvents() {
       }
       toast('已开始保存，请留意浏览器的下载提示');
     }
+    if (event.target.id === 'share-folder') {
+      const done = await saveBlobsToFolder(state.exportParts, { folderName: '米仓备份' });
+      toast(done === true ? '已写入所选文件夹' : done === 'cancelled' ? '已取消' : '这个浏览器不支持选择文件夹', 4000, done === true ? 'info' : 'error');
+      return;
+    }
     if (event.target.id === 'share-parts') {
-      if (!await shareFiles(state.exportParts, '米仓备份')) toast('当前浏览器不支持系统分享', 3500, 'error');
+      if (!canShareFiles()) {
+        toast('这个浏览器不支持把文件交给系统分享面板；可以「保存到文件夹」，或先下载再从文件管理器分享', 5000, 'error');
+        return;
+      }
+      state.exportShareFiles = state.exportShareFiles?.length ? state.exportShareFiles : prepareShareFiles(state.exportParts);
+      if (!state.exportShareFiles.length) {
+        toast('文件还没准备好，请稍后再点一次', 3500, 'error');
+        return;
+      }
+      const ok = await sharePreparedFiles(state.exportShareFiles, '米仓备份');
+      if (!ok) toast('分享面板没有打开，可改用「保存到文件夹」', 4000, 'error');
     }
   });
   $('#import-backup').onclick = () => $('#import-file').click();
@@ -2408,6 +2627,22 @@ function bindEvents() {
     }
   });
   $('#edit-editor-layout').onclick = openEditorLayoutDialog;
+  const fieldInput = $('#field-name-input');
+  if (fieldInput) {
+    $('#add-field-name').onclick = async () => { await addFieldName(fieldInput.value); fieldInput.value = ''; };
+    fieldInput.addEventListener('keydown', async event => {
+      if (event.key === 'Enter') { event.preventDefault(); await addFieldName(fieldInput.value); fieldInput.value = ''; }
+    });
+    $('#field-name-list').addEventListener('click', async event => {
+      const btn = event.target.closest('[data-remove-field-name]');
+      if (!btn) return;
+      const name = btn.dataset.removeFieldName;
+      state.fieldNames = state.fieldNames.filter(x => x !== name);
+      await setMeta('fieldNames', state.fieldNames);
+      renderFieldNames();
+      renderFilterGroups();
+    });
+  }
   $('#download-app-package').onclick = downloadAppPackage;
   $('#open-online-app').onclick = () => window.open(APP_URL, '_blank', 'noopener');
   $('#copy-online-link').onclick = async () => {
@@ -2580,6 +2815,11 @@ async function boot() {
   loadCollapse();
   const savedGroups = await getMeta('filterGroups');
   if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups;
+  const savedTagGroups = await getMeta('tagGroups');
+  if (Array.isArray(savedTagGroups) && !state.tagGroups.length) state.tagGroups = savedTagGroups.map(String).filter(Boolean);
+  const savedFieldNames = await getMeta('fieldNames');
+  if (Array.isArray(savedFieldNames) && !state.fieldNames.length) state.fieldNames = savedFieldNames.map(String).filter(Boolean);
+  renderFieldNames();
   const savedLayout = await getMeta('editorHidden');
   if (Array.isArray(savedLayout)) state.editorHidden = new Set(savedLayout);
   renderLayoutSummary();

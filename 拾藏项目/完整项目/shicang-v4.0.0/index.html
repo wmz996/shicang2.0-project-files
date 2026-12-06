@@ -53,6 +53,7 @@
       </div>
 
       <div id="filter-panel" class="filter-panel hidden">
+        <div class="active-filter-chips" id="active-filter-chips"></div>
         <div class="filter-grid" id="filter-groups"></div>
         <div class="filter-foot">
           <button class="text-btn" id="reset-filters">重置筛选</button>
@@ -120,8 +121,8 @@
         </section>
         <section class="panel">
           <div class="panel-head">
-            <div><h2>标签</h2><p>标签可分组，也可以不分组。</p></div>
-            <button class="small-btn" id="add-tag">＋ 添加</button>
+            <div><h2>标签</h2><p>标签分组可以像文件夹一样多层嵌套，标签放在最里面一层。</p></div>
+            <div class="head-actions"><button class="small-btn" id="add-tag-group">＋ 分组</button><button class="small-btn" id="add-tag">＋ 标签</button></div>
           </div>
           <div class="manage-tools"><button class="text-btn" id="collapse-all-tags">全部收起</button><button class="text-btn" id="expand-all-tags">全部展开</button></div>
           <div id="tag-list" class="manage-list"></div>
@@ -161,6 +162,7 @@
           <label class="check-row"><input type="checkbox" id="import-skip-assets"><span>只导入数据，不导入图片视频</span></label>
         </div>
         <div id="import-message" class="inline-message"></div>
+        <p class="hint">带几百 MB 视频的备份包也能导入：新版不再对大附件逐字节算校验和，会直接按大小核对；手机上建议连着充电器、留足存储空间。</p>
       </section>
 
       <section class="panel data-panel">
@@ -224,6 +226,14 @@
           <button class="small-btn" id="edit-editor-layout">调整字段</button>
         </div>
         <p class="hint" id="editor-layout-summary">正在读取…</p>
+        <div class="field-name-editor">
+          <p class="block-title">常用字段名<small>筛选里的「自定义字段」就用这些名字</small></p>
+          <div id="field-name-list" class="field-name-list"></div>
+          <div class="field-name-add">
+            <input id="field-name-input" placeholder="例如 出版社、ISBN、购入价格" autocomplete="off">
+            <button class="small-btn" id="add-field-name">＋ 添加</button>
+          </div>
+        </div>
       </section>
 
       <section class="panel">
@@ -258,7 +268,7 @@
 
       <section class="panel">
         <div class="panel-head">
-          <div><h2>应用与缓存</h2><p id="app-version-line">版本 4.2.0 · 离线可用 · 数据格式 v4</p></div>
+          <div><h2>应用与缓存</h2><p id="app-version-line">版本 4.3.0 · 离线可用 · 数据格式 v4</p></div>
           <button class="small-btn" id="check-update">检查更新</button>
         </div>
         <div class="data-actions secondary-row">
@@ -270,7 +280,7 @@
 
       <section class="panel about-panel">
         <h2>关于米仓</h2>
-        <div class="about-row"><div><b>版本</b><small>4.2.0 · 本地优先 · 数据格式 v4</small></div><span>2026</span></div>
+        <div class="about-row"><div><b>版本</b><small>4.3.0 · 本地优先 · 数据格式 v4</small></div><span>2026</span></div>
         <p class="hint">米仓不提供账号、云同步或自动抓取。所有资料都在你自己的浏览器里。</p>
       </section>
     </section>
@@ -359,7 +369,8 @@
         <label class="field"><span>分类目录</span><select id="category"><option value="">未分类</option></select></label>
         <label class="field"><span>标签（逗号分隔）</span><input id="tags" placeholder="汉服, 摄影, 作品名" autocomplete="off"></label>
       </div>
-      <label class="field" id="tag-group-field"><span>标签分组（新标签默认使用）</span><input id="tag-group" placeholder="例如：风格 / 题材 / 古风；留空为未分组" autocomplete="off"></label>
+      <label class="field" id="tag-group-field"><span>标签分组（新标签默认使用）</span><input id="tag-group" placeholder="例如：风格 / 题材 / 古风；留空为未分组" autocomplete="off" list="tag-group-options">
+          <datalist id="tag-group-options"></datalist></label>
 
       <details class="more-fields">
         <summary>更多信息（状态、评分、作品、本地位置、版权）</summary>
@@ -396,6 +407,7 @@
       <div class="field" id="custom-fields-field">
         <span>自定义字段 <i>想加什么就加什么</i></span>
         <div id="custom-fields" class="custom-fields"></div>
+        <datalist id="field-name-options"></datalist>
         <button type="button" class="ghost-btn" id="add-field">＋ 添加一个字段</button>
         <p class="hint">出版社、ISBN、页码、购入价格、原文链接……固定表单放不下的，都能放这里。</p>
       </div>

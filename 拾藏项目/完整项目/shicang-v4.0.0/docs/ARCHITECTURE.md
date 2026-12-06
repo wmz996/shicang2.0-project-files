@@ -50,7 +50,7 @@ state.assets = assets;
 
 4.0 的策略：
 
-- `CACHE = 'shicang-static-v4.2.0'`，`activate` 时删除其它 `shicang-static*` 缓存。
+- `CACHE = 'shicang-static-v4.3.0'`，`activate` 时删除其它 `shicang-static*` 缓存。
 - 导航请求：网络优先，失败回退缓存的 `index.html`。
 - 静态资源：先返回缓存，同时后台请求并更新缓存（stale-while-revalidate）。
 - 注册时检测 `waiting`，显示「有新版本」横幅；点击后 `SKIP_WAITING` 并刷新一次。
