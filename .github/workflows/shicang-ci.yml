@@ -36,6 +36,7 @@ jobs:
           node --check src/db.js
           node --check src/model.js
           node --check src/services/library-query.js
+          node --check src/services/backup-validation.js
       - name: Package Android test build
         working-directory: 拾藏项目/完整项目/shicang-v020
         run: |
