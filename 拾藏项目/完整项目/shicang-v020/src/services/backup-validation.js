@@ -58,8 +58,11 @@ export function validateBackupBundle(bundle, { requireAssetBlobs = true } = {}) 
   }
 
   for (const asset of assets.values()) {
-    if (asset.thumbnailAssetId && !assets.has(asset.thumbnailAssetId)) {
-      throw new Error(`附件「${asset.name || asset.id}」引用了不存在的独立缩略图`);
+    if (asset.thumbnailAssetId) {
+      if (asset.thumbnailAssetId === asset.id) throw new Error(`附件「${asset.name || asset.id}」不能把自身设为缩略图`);
+      const thumbnail = assets.get(asset.thumbnailAssetId);
+      if (!thumbnail) throw new Error(`附件「${asset.name || asset.id}」引用了不存在的独立缩略图`);
+      if (!String(thumbnail.mime || '').startsWith('image/')) throw new Error(`附件「${asset.name || asset.id}」的独立缩略图不是图片`);
     }
     if (requireAssetBlobs && !(asset.blob instanceof Blob)) {
       throw new Error(`附件「${asset.name || asset.id}」缺少原始文件数据`);
