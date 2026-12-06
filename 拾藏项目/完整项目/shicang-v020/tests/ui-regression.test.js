@@ -28,3 +28,15 @@ test('custom avatar and complete guide are reachable in the UI', () => {
   assert.match(html, /id="open-guide"/);
   assert.match(html, /id="guide-view"/);
 });
+
+test('video frame capture is available for pending and saved video assets', () => {
+  assert.match(app, /data-pending-video/);
+  assert.match(app, /data-saved-video/);
+  assert.match(app, /data-capture-pending/);
+  assert.match(app, /data-capture-saved/);
+  assert.match(app, /function captureVideoFrame\(video\)/);
+});
+
+test('split backup sidecar detection does not depend on its filename', () => {
+  assert.match(app, /findBackupVolumeManifest\(files\)/);
+});
