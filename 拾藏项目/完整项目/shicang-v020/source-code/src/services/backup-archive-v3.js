@@ -88,7 +88,7 @@ export function serializeBackupManifestV3(bundle, createdAt = new Date().toISOSt
 
 
 function safeEntryName(name) {
-  return typeof name === 'string' && !name.startsWith('/') && !name.includes('\\\\') &&
+  return typeof name === 'string' && !name.startsWith('/') && !name.includes('\\') &&
     !name.split('/').includes('..') && !name.split('/').includes('');
 }
 
