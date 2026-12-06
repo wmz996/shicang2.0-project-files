@@ -29,7 +29,7 @@ async function createArchive(entries,destination){
 // Generate source distribution from the single authoritative working tree.
 const sourceEntries=[];
 for(const name of ['README.md','package.json','index.html','styles.css','manifest.webmanifest','sw.js','icon.svg','icon-192.png','icon-512.png'])sourceEntries.push({full:name,name});
-for(const directory of ['src','tests','scripts','vendor'])sourceEntries.push(...await walk(directory));
+for(const directory of ['src','tests','scripts','vendor'])sourceEntries.push(...await walk(directory,'.'));
 await createArchive(sourceEntries,'downloads/source-code.zip');
 // Generate handoff distribution from current canonical docs.
 const handoff=[];
