@@ -12,6 +12,14 @@
 - 导出支持整库单包、分卷、所选记录、仅数据 JSON，并支持系统分享到网盘 App。
 - 说明中心改为设置内弹层，可下载 Markdown。
 
+
+## 直接使用（不用装任何东西）
+
+- 在线打开（手机、电脑浏览器都行）：https://wmz996.github.io/shicang2.0-project-files/
+- 下载整包：[shicang-4.0.0.zip](https://github.com/wmz996/shicang2.0-project-files/releases/download/v4.0.0/shicang-4.0.0.zip)
+
+整包解压后 `index.html` 就在最外层，所以也可以直接把 zip 拖到 [app.netlify.com/drop](https://app.netlify.com/drop) 得到自己的网址，或用任意静态服务器打开。数据全部存在浏览器本地（IndexedDB），不上传任何服务器。
+
 本地运行：
 
 ```bash
