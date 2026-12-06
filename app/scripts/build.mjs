@@ -33,6 +33,6 @@ for(const directory of ['src','tests','scripts','vendor'])sourceEntries.push(...
 await createArchive(sourceEntries,'downloads/source-code.zip');
 // Generate handoff distribution from current canonical docs.
 const handoff=[];
-for(const name of ['README.md','STATUS.md','CHANGELOG.md','package.json']){try{await readFile(name);handoff.push({full:name,name});}catch(error){if(error.code!=='ENOENT')throw error;}}
+for(const name of ['README.md','STATUS.md','CHANGELOG-0.2.0.md','package.json']){try{await readFile(name);handoff.push({full:name,name});}catch(error){if(error.code!=='ENOENT')throw error;}}
 handoff.push(...(await walk('docs')).map(x=>({...x,name:'docs/'+x.name})));
 await createArchive(handoff,'downloads/developer-handoff.zip');
