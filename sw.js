@@ -1,4 +1,4 @@
-// 拾藏 4.0 · Service Worker
+// 米仓 4.1 · Service Worker
 // 策略：页面导航走网络优先，静态资源走「先缓存、后台更新」。
 // 这样升级后不会像旧版那样被永久缓存锁死。
 const CACHE = 'shicang-static-v4.1.0';
