@@ -13,15 +13,22 @@ import {
   checkIntegrity, lastBackupInfo, PART_SIZES,
 } from './backup.js';
 import { DOC_SECTIONS, docAsMarkdown, allDocsMarkdown } from './docs.js';
-import { sha256 } from './zip.js';
+import { sha256, buildZip } from './zip.js';
 import {
-  downloadBlob, saveBlob, canShareFiles, shareFiles,
+  downloadBlob, saveBlob, canShareFiles, shareFiles, shareSupport, shareText, saveBlobsToFolder,
 } from './platform.js';
+import {
+  formatDuration, probeVideo, grabFrames, clipVideo, canClipVideo,
+} from './media.js';
+import { extractText, fileKind } from './importer.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const APP_URL = 'https://wmz996.github.io/shicang2.0-project-files/';
+const REPO_URL = 'https://github.com/wmz996/shicang2.0-project-files';
+const RELEASE_URL = `${REPO_URL}/releases/tag/v4.2.0`;
 const PAGE_SIZE = 48;
 const DEFAULT_SHORTCUTS = [
   { id: 'sc-all', label: '全部', icon: '▦', kind: 'filter', filter: {} },
@@ -30,16 +37,35 @@ const DEFAULT_SHORTCUTS = [
   { id: 'sc-recent', label: '最近添加', icon: '＋', kind: 'filter', filter: { sort: 'created' } },
 ];
 
+// 六组筛选：两行三列，顺序和显示字段都能改。
+const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'rights', 'sort', 'tag'];
+export const FILTER_DIMENSIONS = {
+  type: { label: '类型' }, category: { label: '分类' }, status: { label: '状态' },
+  rights: { label: '版权' }, sort: { label: '排序' }, tag: { label: '标签' },
+  rating: { label: '评分' }, field: { label: '自定义字段' },
+};
+// 编辑页可以被隐藏的块；自定义字段和保存按钮永远在，这是「留个口子」。
+const EDITOR_BLOCKS = [
+  ['title', '标题'], ['type', '媒体类型'], ['author', '作者 / 来源'], ['links', '来源网址'],
+  ['files', '附件与视频选项'], ['text', '文本内容'], ['category', '分类与标签'],
+  ['more', '更多信息（状态、评分等）'], ['custom', '自定义字段'], ['note', '备注'],
+];
+
 const state = {
   records: [], assets: [], categories: [], tags: [],
   view: 'library',
-  type: 'all', category: '', status: '', rights: '', sort: 'updated', search: '',
+  type: 'all', category: '', status: '', rights: '', sort: 'updated', search: '', rating: 0,
   activeTags: new Set(), density: 'medium',
   selecting: false, selected: new Set(), filtered: [],
   page: 1,
   editing: null, pendingFiles: [], removedAssetIds: new Set(), pendingCoverIndex: null,
   shortcuts: [], activeShortcut: '',
   exportMode: 'full', exportParts: [],
+  filterGroups: DEFAULT_FILTER_GROUPS.slice(),
+  filterField: '',
+  editorHidden: new Set(),
+  collapsedCats: new Set(), collapsedTags: new Set(),
+  chapters: [], chapterPick: new Set(), importingText: false,
   lastError: null,
 };
 let toastTimer = null;
@@ -82,6 +108,27 @@ function categoryMatches(record, id) {
   if (!id) return true;
   if (record.categoryId === id) return true;
   return categoryDescendants(id).includes(record.categoryId);
+}
+function shortUrl(url, max = 42) {
+  try {
+    const u = new URL(url);
+    const rest = `${u.pathname === '/' ? '' : u.pathname}${u.search ? '?…' : ''}`;
+    const text = `${u.hostname.replace(/^www\./, '')}${rest}`;
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  } catch { return String(url || '').slice(0, max); }
+}
+function groupParts(group) {
+  return String(group || '未分组').split(' / ').filter(Boolean);
+}
+function groupParent(group) {
+  const parts = groupParts(group);
+  return parts.length > 1 ? parts.slice(0, -1).join(' / ') : '';
+}
+function groupAncestors(group) {
+  const parts = groupParts(group);
+  const out = [];
+  for (let i = 1; i <= parts.length; i++) out.push(parts.slice(0, i).join(' / '));
+  return out;
 }
 function recordText(r) {
   const c = r.content || {};
@@ -238,6 +285,11 @@ function renderLibrary() {
     if (!categoryMatches(r, state.category)) return false;
     if (state.status && r.content.status !== state.status) return false;
     if (state.rights && r.content.rights !== state.rights) return false;
+    if (state.rating && (r.content.rating || 0) < state.rating) return false;
+    if (state.filterField) {
+      const [name, value] = state.filterField.split('\u0000');
+      if (!(r.fields || []).some(f => f.name === name && f.value === value)) return false;
+    }
     if (state.activeTags.size && ![...state.activeTags].every(id => r.tagIds.includes(id))) return false;
     if (query && !recordText(r).includes(query)) return false;
     return true;
@@ -279,7 +331,8 @@ function renderLibrary() {
   });
   $$('#density button').forEach(b => b.classList.toggle('selected', b.dataset.density === state.density));
 
-  const activeFilterCount = [state.category, state.status, state.rights].filter(Boolean).length;
+  renderFilterGroups();
+  const activeFilterCount = [state.category, state.status, state.rights, state.rating, state.filterField, state.activeTags.size].filter(Boolean).length;
   const countDot = $('#filter-count');
   countDot.hidden = activeFilterCount === 0;
   countDot.textContent = activeFilterCount;
@@ -309,9 +362,11 @@ function cardHTML(r) {
   const mediaAssets = r.assetIds.map(assetOf).filter(Boolean);
   const imageFiles = mediaAssets.filter(a => a.mime.startsWith('image/')).length;
   const videoFiles = mediaAssets.filter(a => a.mime.startsWith('video/')).length;
+  const videoBytes = mediaAssets.filter(a => a.mime.startsWith('video/')).reduce((sum, a) => sum + (a.size || 0), 0);
+  const videoDuration = mediaAssets.filter(a => a.mime.startsWith('video/')).reduce((sum, a) => sum + (a.duration || 0), 0);
   const media = r.type === 'image' ? `${c.imageCount ?? imageFiles} 张图片`
-    : r.type === 'video' ? `${c.videoCount ?? videoFiles} 个视频`
-      : r.type === 'text' ? '文本资料' : '网址';
+    : r.type === 'video' ? (videoFiles ? `${c.videoCount ?? videoFiles} 个视频${videoBytes ? ` · ${formatSize(videoBytes)}` : ''}${videoDuration ? ` · ${formatDuration(videoDuration)}` : ''}` : imageFiles ? `${imageFiles} 张截图${videoBytes ? '' : ''}` : '视频')
+      : r.type === 'text' ? `${c.chapters?.length ? `${c.chapters.length} 章 · ` : ''}文本资料` : '网址';
   const checked = state.selected.has(r.id);
   const coverHtml = cover
     ? `<div class="record-cover"><img data-cover="${esc(cover.id)}" alt="" loading="lazy"><span class="type-badge">${TYPES[r.type].short}</span>${c.status !== 'record' ? `<span class="status-badge ${esc(c.status)}">${esc(status)}</span>` : ''}</div>`
@@ -332,12 +387,27 @@ function fillCategorySelects() {
   const options = sorted.map(c => `<option value="${esc(c.id)}">${esc(categoryPath(c))}</option>`).join('');
   const editor = $('#category');
   if (editor) editor.innerHTML = `<option value="">未分类</option>${options}`;
-  const filter = $('#category-filter');
-  if (filter) filter.innerHTML = `<option value="">所有分类</option>${options}`;
+  renderFilterGroups();
   const shortcut = $('#shortcut-category');
   if (shortcut) shortcut.innerHTML = `<option value="">不限</option>${options}`;
   const tagShortcut = $('#shortcut-tag');
   if (tagShortcut) tagShortcut.innerHTML = `<option value="">不限</option>${state.tags.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}`;
+}
+
+const COLLAPSE_KEY = 'micang-collapse-v1';
+function loadCollapse() {
+  state.collapsedCats = new Set();
+  state.collapsedTags = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}');
+    if (Array.isArray(saved.cats)) state.collapsedCats = new Set(saved.cats);
+    if (Array.isArray(saved.tags)) state.collapsedTags = new Set(saved.tags);
+  } catch { /* 忽略损坏的本地偏好 */ }
+}
+function saveCollapse() {
+  localStorage.setItem(COLLAPSE_KEY, JSON.stringify({
+    cats: [...state.collapsedCats], tags: [...state.collapsedTags],
+  }));
 }
 
 function renderManage() {
@@ -348,24 +418,44 @@ function renderManage() {
     const list = state.categories.filter(c => (c.parentId || null) === (parentId || null))
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
     for (const c of list) {
-      rows.push(`<div class="category-row" style="--depth:${depth}">
-        <div><b>${depth ? '↳ ' : '▰ '}${esc(c.name)}</b><small>${countAll(c.id)} 条${countOwn(c.id) !== countAll(c.id) ? `（本级 ${countOwn(c.id)}）` : ''}</small></div>
-        <span>
+      const children = state.categories.filter(x => x.parentId === c.id);
+      const collapsed = state.collapsedCats.has(c.id);
+      rows.push(`<div class="category-row ${collapsed ? 'collapsed' : ''}" style="--depth:${depth}" data-cat-row="${esc(c.id)}">
+        <button class="tree-toggle" data-toggle-category="${esc(c.id)}" ${children.length ? '' : 'disabled'} aria-label="${collapsed ? '展开' : '收起'}">${children.length ? (collapsed ? '▸' : '▾') : '·'}</button>
+        <div class="tree-label"><b>${esc(c.name)}</b><small>${countAll(c.id)} 条${countOwn(c.id) !== countAll(c.id) ? `（本级 ${countOwn(c.id)}）` : ''}${children.length ? ` · ${children.length} 个子级` : ''}</small></div>
+        <span class="row-actions">
           <button data-add-child="${esc(c.id)}">＋子级</button>
           <button data-quick-category="${esc(c.id)}">快捷</button>
           <button data-edit-category="${esc(c.id)}">编辑</button>
           <button data-delete-category="${esc(c.id)}">删除</button>
         </span></div>`);
-      walk(c.id, depth + 1);
+      if (!collapsed) walk(c.id, depth + 1);
     }
   };
   walk(null, 0);
   $('#category-list').innerHTML = rows.length ? rows.join('') : '<p class="hint">还没有分类。可以先添加一个大分类。</p>';
 
-  const groups = [...new Set(state.tags.map(t => t.group || '未分组'))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
-  $('#tag-list').innerHTML = groups.map(group => `<div class="tag-group-title">${esc(group)}</div>${
-    state.tags.filter(t => (t.group || '未分组') === group).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')).map(t => `<div class="tag-row"><b>${esc(t.name)}</b><small>${state.records.filter(r => isLive(r) && r.tagIds.includes(t.id)).length} 条</small><span><button data-edit-tag="${esc(t.id)}">编辑</button><button data-delete-tag="${esc(t.id)}">删除</button></span></div>`).join('')
-  }`).join('') || '<p class="hint">还没有标签。</p>';
+  // 标签分组：按「A / B / C」的多层路径渲染，每一层都能折叠
+  const used = group => state.tags.filter(t => groupAncestors(t.group || '未分组').includes(group));
+  const groupSet = new Set();
+  for (const tag of state.tags) for (const path of groupAncestors(tag.group || '未分组')) groupSet.add(path);
+  const groups = [...groupSet].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  const visibleGroups = groups.filter(path => !groupAncestors(path).slice(0, -1).some(parent => state.collapsedTags.has(parent)));
+  const tagRows = visibleGroups.map(path => {
+    const depth = groupParts(path).length - 1;
+    const name = groupParts(path).slice(-1)[0];
+    const tags = used(path);
+    const own = tags.filter(t => (t.group || '未分组') === path);
+    const hasChildren = groups.some(g => groupParent(g) === path);
+    const collapsed = state.collapsedTags.has(path);
+    return `<div class="tag-group-head ${collapsed ? 'collapsed' : ''}" style="--depth:${depth}">
+        <button class="tree-toggle" data-toggle-tag-group="${esc(path)}" ${hasChildren || own.length ? '' : 'disabled'}>${collapsed ? '▸' : '▾'}</button>
+        <b>${esc(name)}</b><small>${tags.length} 个标签</small>
+        <button class="mini-link" data-add-tag-to-group="${esc(path)}">＋</button>
+      </div>
+      ${collapsed ? '' : own.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')).map(t => `<div class="tag-row" style="--depth:${depth + 1}"><b>${esc(t.name)}</b><small>${state.records.filter(r => isLive(r) && r.tagIds.includes(t.id)).length} 条</small><span><button data-edit-tag="${esc(t.id)}">编辑</button><button data-delete-tag="${esc(t.id)}">删除</button></span></div>`).join('')}`;
+  }).join('');
+  $('#tag-list').innerHTML = tagRows || '<p class="hint">还没有标签。</p>';
 }
 
 function renderStats() {
@@ -462,11 +552,57 @@ function applyShortcut(s) {
   renderLibrary();
 }
 function syncFilterInputs() {
-  const mapping = { '#category-filter': state.category, '#status-filter': state.status, '#rights-filter': state.rights, '#sort': state.sort };
-  for (const [sel, value] of Object.entries(mapping)) {
-    const el = $(sel);
-    if (el) el.value = value;
+  renderFilterGroups();
+}
+
+function filterFieldOptions() {
+  const seen = new Map();
+  for (const r of state.records.filter(isLive)) {
+    for (const f of r.fields || []) {
+      if (!f.name || !f.value) continue;
+      seen.set(`${f.name}\u0000${f.value}`, `${f.name}：${f.value.length > 18 ? `${f.value.slice(0, 18)}…` : f.value}`);
+    }
   }
+  return [...seen.entries()].slice(0, 120).map(([value, label]) => [value, label]);
+}
+
+function filterGroupControl(key) {
+  const label = FILTER_DIMENSIONS[key]?.label || key;
+  const head = `<span>${esc(label)}</span>`;
+  if (key === 'type') {
+    const options = [['all', '全部类型'], ...Object.entries(TYPES).map(([value, t]) => [value, t.short])];
+    return `<label class="filter-field">${head}<select data-filter-key="type">${options.map(([value, text]) => `<option value="${esc(value)}" ${state.type === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  }
+  if (key === 'category') {
+    const options = state.categories.slice().sort((a, b) => categoryPath(a).localeCompare(categoryPath(b), 'zh-Hans-CN'))
+      .map(c => [c.id, categoryPath(c)]);
+    return `<label class="filter-field">${head}<select data-filter-key="category"><option value="">所有分类</option>${options.map(([value, text]) => `<option value="${esc(value)}" ${state.category === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  }
+  if (key === 'status') {
+    return `<label class="filter-field">${head}<select data-filter-key="status"><option value="">所有状态</option>${STATUS.map(([value, text]) => `<option value="${esc(value)}" ${state.status === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  }
+  if (key === 'rights') {
+    return `<label class="filter-field">${head}<select data-filter-key="rights"><option value="">所有版权</option>${RIGHTS.map(([value, text]) => `<option value="${esc(value)}" ${state.rights === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  }
+  if (key === 'sort') {
+    return `<label class="filter-field">${head}<select data-filter-key="sort">${SORTS.map(([value, text]) => `<option value="${esc(value)}" ${state.sort === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  }
+  if (key === 'rating') {
+    return `<label class="filter-field">${head}<select data-filter-key="rating"><option value="0">不限星级</option>${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${Number(state.rating) === n ? 'selected' : ''}>${'★'.repeat(n)} 以上</option>`).join('')}</select></label>`;
+  }
+  if (key === 'field') {
+    const options = filterFieldOptions();
+    return `<label class="filter-field">${head}<select data-filter-key="field"><option value="">${options.length ? '所有字段值' : '还没有自定义字段'}</option>${options.map(([value, text]) => `<option value="${esc(value)}" ${state.filterField === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+  }
+  const current = state.activeTags.size === 1 ? [...state.activeTags][0] : '';
+  const tags = state.tags.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  return `<label class="filter-field">${head}<select data-filter-key="tag"><option value="">${state.activeTags.size > 1 ? `已选 ${state.activeTags.size} 个` : '所有标签'}</option>${tags.map(t => `<option value="${esc(t.id)}" ${current === t.id ? 'selected' : ''}>${esc(t.group && t.group !== '未分组' ? `${t.group} / ${t.name}` : t.name)}</option>`).join('')}</select></label>`;
+}
+
+function renderFilterGroups() {
+  const grid = $('#filter-groups');
+  if (!grid) return;
+  grid.innerHTML = state.filterGroups.map(filterGroupControl).join('');
 }
 
 function renderShortcutList() {
@@ -574,6 +710,223 @@ function openTagDialog() {
   dialog.showModal();
 }
 
+/* ---------- 筛选组与编辑界面自定义 ---------- */
+function openFilterGroupDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet compact-sheet';
+  dialog.innerHTML = `<div class="sheet-head"><div><p class="eyebrow">FILTERS</p><h2>自定义筛选组</h2></div><button class="icon-btn" data-close>×</button></div>
+    <div class="sheet-body">
+      <p class="hint">六组筛选排成两行，下面决定每一格显示什么、按什么顺序。</p>
+      <div id="filter-group-rows">${state.filterGroups.map((key, index) => `<div class="config-row" data-group-row="${index}">
+        <span class="config-index">${index + 1}</span>
+        <select data-group-key>${Object.entries(FILTER_DIMENSIONS).map(([value, dim]) => `<option value="${value}" ${key === value ? 'selected' : ''}>${esc(dim.label)}</option>`).join('')}</select>
+        <button data-group-up ${index === 0 ? 'disabled' : ''}>↑</button>
+        <button data-group-down ${index === state.filterGroups.length - 1 ? 'disabled' : ''}>↓</button>
+      </div>`).join('')}</div>
+      <p class="hint">想只看五个？把多余的一格改成重复维度也没关系，重复的会一起生效。</p>
+    </div>
+    <div class="sheet-foot"><button class="secondary-btn" data-close>取消</button><button class="primary-btn" data-save>保存</button></div>`;
+  document.body.appendChild(dialog);
+  dialog.addEventListener('click', async event => {
+    if (event.target.closest('[data-close]')) { dialog.close(); return; }
+    const up = event.target.closest('[data-group-up]');
+    const down = event.target.closest('[data-group-down]');
+    if (up || down) {
+      const row = event.target.closest('[data-group-row]');
+      const index = Number(row.dataset.groupRow);
+      const target = up ? index - 1 : index + 1;
+      if (target < 0 || target >= state.filterGroups.length) return;
+      const keys = [...dialog.querySelectorAll('[data-group-key]')].map(sel => sel.value);
+      [keys[index], keys[target]] = [keys[target], keys[index]];
+      state.filterGroups = keys;
+      await setMeta('filterGroups', keys);
+      dialog.close();
+      dialog.remove();
+      openFilterGroupDialog();
+      renderFilterGroups();
+      return;
+    }
+    if (event.target.closest('[data-save]')) {
+      state.filterGroups = [...dialog.querySelectorAll('[data-group-key]')].map(sel => sel.value);
+      await setMeta('filterGroups', state.filterGroups);
+      renderFilterGroups();
+      toast('筛选组已保存');
+      dialog.close();
+    }
+  });
+  dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 120));
+  dialog.showModal();
+}
+
+function openEditorLayoutDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet compact-sheet';
+  dialog.innerHTML = `<div class="sheet-head"><div><p class="eyebrow">FORM</p><h2>编辑界面字段</h2></div><button class="icon-btn" data-close>×</button></div>
+    <div class="sheet-body">
+      <p class="hint">取消勾选的块不会出现在编辑页。自定义字段和保存按钮永远保留，想加什么随时加。</p>
+      ${EDITOR_BLOCKS.map(([key, label]) => `<label class="check-row"><input type="checkbox" data-block="${key}" ${state.editorHidden.has(key) ? '' : 'checked'}><span>${esc(label)}</span></label>`).join('')}
+    </div>
+    <div class="sheet-foot"><button class="secondary-btn" data-close>取消</button><button class="primary-btn" data-save>保存</button></div>`;
+  document.body.appendChild(dialog);
+  dialog.addEventListener('click', async event => {
+    if (event.target.closest('[data-close]')) { dialog.close(); return; }
+    if (!event.target.closest('[data-save]')) return;
+    const hidden = [...dialog.querySelectorAll('[data-block]')].filter(box => !box.checked).map(box => box.dataset.block);
+    state.editorHidden = new Set(hidden);
+    await setMeta('editorHidden', hidden);
+    renderLayoutSummary();
+    toast('编辑界面已更新');
+    dialog.close();
+  });
+  dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 120));
+  dialog.showModal();
+}
+
+function renderLayoutSummary() {
+  const el = $('#editor-layout-summary');
+  if (!el) return;
+  const hidden = EDITOR_BLOCKS.filter(([key]) => state.editorHidden.has(key)).map(([, label]) => label);
+  el.textContent = hidden.length ? `已隐藏：${hidden.join('、')}。自定义字段与备注口子仍保留。` : '全部字段都显示。备注固定在编辑页最底部。';
+}
+
+function applyEditorLayout() {
+  const hide = key => state.editorHidden.has(key);
+  const map = {
+    title: $('#title')?.closest('.field'),
+    type: $('.type-picker')?.closest('.field'),
+    author: $('#author')?.closest('.two-fields'),
+    links: $('#links-field'),
+    files: $('#files-field'),
+    text: $('#text-field'),
+    category: $('#category-row'),
+    more: $('.more-fields'),
+    custom: $('#custom-fields-field'),
+    note: $('#note-field'),
+  };
+  for (const [key, el] of Object.entries(map)) {
+    if (el) el.classList.toggle('hidden', hide(key));
+  }
+  const tagGroup = $('#tag-group-field');
+  if (tagGroup) tagGroup.classList.toggle('hidden', hide('category'));
+}
+
+/* ---------- 程序包 ---------- */
+async function downloadAppPackage() {
+  const files = [
+    'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
+    'src/app.js', 'src/db.js', 'src/model.js', 'src/backup.js', 'src/zip.js', 'src/docs.js',
+    'src/platform.js', 'src/media.js', 'src/importer.js', 'sw.js',
+    'README.md', 'CHANGELOG.md', 'STATUS.md',
+    'docs/ARCHITECTURE.md', 'docs/DATA_SCHEMA.md', 'docs/BACKUP_FORMAT.md', 'docs/DEVELOPMENT.md',
+    'docs/TESTING.md', 'docs/AI_HANDOFF.md', 'docs/EXTENDING.md', 'docs/USER_GUIDE.md',
+  ];
+  toast('正在打包程序文件…', 4000);
+  try {
+    const entries = [];
+    for (const path of files) {
+      const response = await fetch(new URL(path, location.href).href, { cache: 'no-cache' });
+      if (!response.ok) continue;
+      entries.push({ name: path, data: await response.blob() });
+    }
+    if (!entries.length) throw new Error('没有取到任何程序文件');
+    const blob = await buildZip(entries);
+    downloadBlob(blob, `米仓-程序包-${APP_VERSION}.zip`);
+    toast(`程序包已生成：${formatSize(blob.size)}`, 4000);
+  } catch (error) {
+    toast(`打包失败：${error.message}`, 4500, 'error');
+  }
+}
+
+/* ---------- 自定义字段 ---------- */
+function addCustomFieldRow(name = '', value = '', type = 'text') {
+  const box = $('#custom-fields');
+  if (!box) return;
+  const row = document.createElement('div');
+  row.className = 'custom-field-row';
+  row.dataset.fieldRow = '1';
+  row.dataset.name = name;
+  row.dataset.value = value;
+  row.dataset.type = type;
+  row.innerHTML = `<input class="cf-name" data-field-part="name" placeholder="字段名，例如 出版社" value="${esc(name)}" autocomplete="off">
+    <input class="cf-value" data-field-part="value" placeholder="值" value="${esc(value)}" autocomplete="off">
+    <button type="button" class="cf-remove" data-remove-field aria-label="删除字段">×</button>`;
+  box.appendChild(row);
+}
+function readCustomFields() {
+  return [...$('#custom-fields')?.querySelectorAll('[data-field-row]') || []]
+    .map(row => ({
+      name: (row.querySelector('[data-field-part="name"]')?.value || '').trim(),
+      value: (row.querySelector('[data-field-part="value"]')?.value || '').trim(),
+      type: row.dataset.type || 'text',
+    }))
+    .filter(field => field.name);
+}
+
+/* ---------- 文本与电子书导入 ---------- */
+async function importTextFile(file) {
+  const note = $('#text-import-note');
+  note.textContent = '正在读取…';
+  try {
+    const result = await extractText(file);
+    if (result.title && !$('#title').value.trim()) $('#title').value = result.title.slice(0, 180);
+    state.chapters = (result.chapters || []).map(ch => ({ title: ch.title, text: ch.text }));
+    state.chapterPick = new Set(state.chapters.map((_, i) => i));
+    if (!state.chapters.length && result.text) {
+      $('#text-content').value = result.text;
+    } else if (state.chapters.length) {
+      applyChapterPick();
+    }
+    renderChapterList();
+    const kindLabel = { plain: '纯文本', html: '网页', epub: 'EPUB 电子书', docx: 'Word 文档', pdf: 'PDF' }[result.kind] || '文件';
+    note.textContent = result.note
+      || `${kindLabel}：${state.chapters.length ? `识别到 ${state.chapters.length} 章` : `正文约 ${result.text.length} 字`}`;
+    if (result.kind === 'pdf') {
+      // PDF 取不到文字：至少把原文件存成附件，别丢
+      state.pendingFiles.push(file);
+      renderEditorAssets();
+      updateTypeFields();
+    }
+    toast('文本已导入');
+  } catch (error) {
+    note.textContent = `读取失败：${error.message}`;
+    toast(`读取失败：${error.message}`, 4000, 'error');
+  }
+}
+function applyChapterPick() {
+  const picked = state.chapters.filter((_, i) => state.chapterPick.has(i));
+  $('#text-content').value = (picked.length ? picked : state.chapters)
+    .map(ch => `【${ch.title}】\n${ch.text}`).join('\n\n');
+}
+function renderChapterList() {
+  const box = $('#chapter-list');
+  if (!box) return;
+  if (!state.chapters.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="chapter-head"><b>${state.chapters.length} 章</b><button type="button" class="text-btn" data-chapter-all>全选</button></div>
+    <div class="chapter-scroll">${state.chapters.map((ch, index) => `<label class="chapter-row"><input type="checkbox" data-chapter-toggle="${index}" ${state.chapterPick.has(index) ? 'checked' : ''}><span>${esc(ch.title)}</span><small>${ch.text.length} 字</small></label>`).join('')}</div>`;
+}
+
+/* ---------- 视频保存方式 ---------- */
+function currentVideoMode() {
+  return $('input[name="video-mode"]:checked')?.value || 'full';
+}
+function updateVideoModeFields() {
+  const mode = currentVideoMode();
+  $('#clip-range').classList.toggle('hidden', mode !== 'clip');
+  $('#frame-count-field').classList.toggle('hidden', mode !== 'frames');
+  const support = canClipVideo();
+  const note = $('#clip-support-note');
+  if (note) note.textContent = support ? '截取指定秒数，转成 WebM（体积小很多）' : '当前浏览器不支持截取，只能用「原样保存」或「只留截图」';
+  const clipRadio = document.querySelector('input[name="video-mode"][value="clip"]');
+  if (clipRadio) clipRadio.disabled = !support;
+  if (!support && mode === 'clip') {
+    document.querySelector('input[name="video-mode"][value="full"]').checked = true;
+    $('#clip-range').classList.add('hidden');
+  }
+  $('#video-mode-hint').textContent = support
+    ? '保存时会显示进度，可以中途取消。截取片段会转成 WebM。'
+    : '当前浏览器不能截取片段，但可以只留几张截图。';
+}
+
 /* ---------- 编辑器 ---------- */
 function updateTypeFields() {
   const type = $('input[name="type"]:checked').value;
@@ -582,6 +935,8 @@ function updateTypeFields() {
   $('#links-field').classList.toggle('hidden', type === 'text');
   $('#files-label').textContent = type === 'video' ? '视频文件（可选）' : '图片 / 视频附件（可选）';
   $('#attachments').accept = type === 'video' ? 'video/*,image/*' : 'image/*,video/*';
+  const modeBlock = $('#video-mode');
+  if (modeBlock) modeBlock.hidden = !(type === 'video' || state.pendingFiles.some(f => (f.type || '').startsWith('video/')));
   const tools = $('#video-tools');
   if (tools) {
     tools.hidden = type !== 'video' && !state.pendingFiles.some(f => f.type.startsWith('video/'));
@@ -591,6 +946,7 @@ function updateTypeFields() {
     const vids = videoSourcesForEditor();
     btn.textContent = vids.length > 1 ? `▶ 从视频取一帧（${vids.length} 个可选）` : '▶ 从视频里取一帧当封面';
   }
+  if (modeBlock && !modeBlock.hidden) updateVideoModeFields();
 }
 
 const pendingPreview = new Map();
@@ -755,10 +1111,26 @@ function openEditor(record = null) {
   $('#subjects').value = (c.subjects || []).join(', ');
   $('#clip-start').value = c.previewClip?.start ?? '';
   $('#clip-end').value = c.previewClip?.end ?? '';
+  // 自定义字段（KeePass 风格的具名值，永远可加）
+  $('#custom-fields').innerHTML = '';
+  for (const field of r.fields || []) addCustomFieldRow(field.name, field.value, field.type);
+  // 章节：重新打开时保持原来的章节结构
+  state.chapters = (c.chapters || []).map(ch => ({ title: ch.title, text: ch.text }));
+  state.chapterPick = new Set(state.chapters.map((_, i) => i));
+  renderChapterList();
+  if (state.chapters.length) $('#text-import-note').textContent = `已保存 ${state.chapters.length} 章`;
+  // 视频保存方式：默认原样，重新选文件后再决定
+  const fullRadio = document.querySelector('input[name="video-mode"][value="full"]');
+  if (fullRadio) fullRadio.checked = true;
+  $('#clip-from').value = '0';
+  $('#clip-length').value = '8';
+  $('#frame-count').value = '3';
+  updateVideoModeFields();
   $(`input[name="type"][value="${r.type}"]`).checked = true;
   updateTypeFields();
   const more = $('.more-fields');
   if (more) more.open = true;
+  applyEditorLayout();
   renderEditorAssets();
   $('#save-record').disabled = false;
   $('#save-record').textContent = '保存收藏';
@@ -885,37 +1257,100 @@ async function saveEditor(event) {
   record.updatedAt = now();
 
   const added = [];
+  const addedByIndex = new Map();
   const total = state.pendingFiles.length;
+  const videoMode = currentVideoMode();
   try {
     for (let i = 0; i < total; i++) {
       const file = state.pendingFiles[i];
+      const isVideo = (file.type || '').startsWith('video/');
       saveBtn.textContent = `保存中 ${i + 1}/${total}`;
       try {
+        // 只留截图：视频本身不存，只存若干张图
+        if (isVideo && videoMode === 'frames') {
+          const count = Math.max(1, Math.min(24, Number($('#frame-count').value) || 3));
+          saveBtn.textContent = `抽帧 ${i + 1}/${total}`;
+          const frames = await grabFrames(file, { count });
+          const ids = [];
+          for (const frame of frames) {
+            const frameId = uid();
+            const frameName = `${file.name.replace(/\.[^.]+$/, '')}-${formatDuration(frame.time).replace(/:/g, '')}.jpg`;
+            const meta = normalizeAsset({
+              id: frameId, name: frameName, mime: 'image/jpeg', size: frame.blob.size,
+              width: frame.width, height: frame.height, hasThumb: true, createdAt: now(),
+            });
+            await putBlob(frameId, frame.blob);
+            await putBlob(`thumb:${frameId}`, frame.blob);
+            await put('assets', meta);
+            added.push(frameId);
+            ids.push(frameId);
+          }
+          addedByIndex.set(i, ids);
+          continue;
+        }
+
+        let blob = file;
+        let name = file.name;
+        let mime = file.type || 'application/octet-stream';
+        let clipSeconds = null;
+        if (isVideo && videoMode === 'clip') {
+          const from = Math.max(0, Number($('#clip-from').value) || 0);
+          const length = Math.max(1, Number($('#clip-length').value) || 8);
+          saveBtn.textContent = '截取片段…';
+          blob = await clipVideo(file, {
+            start: from, end: from + length,
+            onProgress: p => { saveBtn.textContent = `${p.phase} ${Math.round(p.done)}/${Math.round(p.total)}s`; },
+          });
+          name = `${file.name.replace(/\.[^.]+$/, '')}-${Math.round(from)}s起${Math.round(length)}秒.webm`;
+          mime = 'video/webm';
+          clipSeconds = length;
+        }
         const id = uid();
-        const { thumb, width, height } = await makeThumb(file);
+        const probe = isVideo ? await probeVideo(blob) : { duration: null, width: null, height: null };
+        const asFile = blob instanceof File ? blob : new File([blob], name, { type: mime });
+        const { thumb, width, height } = await makeThumb(asFile);
         const meta = normalizeAsset({
-          id, name: file.name, mime: file.type || 'application/octet-stream',
-          size: file.size, width, height, hasThumb: Boolean(thumb), createdAt: now(),
+          id, name, mime, size: blob.size,
+          width: width || probe.width, height: height || probe.height,
+          duration: probe.duration || clipSeconds,
+          hasThumb: Boolean(thumb), createdAt: now(),
         });
-        await putBlob(id, file);
+        await putBlob(id, blob);
         const poster = posterEdits.get(`pending:${i}`);
         if (poster) { await putBlob(`poster:${id}`, poster); meta.hasThumb = true; }
         if (thumb && !poster) await putBlob(`thumb:${id}`, thumb);
         await put('assets', meta);
+        state.assets.push(meta);
         added.push(id);
+        addedByIndex.set(i, [id]);
       } catch (error) {
         console.warn(error);
-        toast(`附件处理失败：${file.name}`, 3600, 'error');
+        toast(`附件处理失败：${file.name}（${error.message}）`, 4200, 'error');
       }
     }
 
     const kept = (record.assetIds || []).filter(id => !state.removedAssetIds.has(id));
     record.assetIds = [...kept, ...added];
-    if (state.pendingCoverIndex !== null && added[state.pendingCoverIndex]) {
-      record.coverAssetId = added[state.pendingCoverIndex];
+    if (state.pendingCoverIndex !== null && addedByIndex.get(state.pendingCoverIndex)?.length) {
+      record.coverAssetId = addedByIndex.get(state.pendingCoverIndex)[0];
     } else if (!record.coverAssetId || state.removedAssetIds.has(record.coverAssetId) || !record.assetIds.includes(record.coverAssetId)) {
       record.coverAssetId = added.find(id => assetOf(id)?.mime.startsWith('image/'))
         || added[0] || record.assetIds[0] || null;
+    }
+    // 自定义字段与章节：固定表单之外的两个口子
+    record.fields = readCustomFields();
+    if (type === 'text') {
+      if (state.chapters.length) {
+        const picked = state.chapters.filter((_, index) => state.chapterPick.has(index));
+        record.content.chapters = picked;
+        record.content.textContent = (picked.length ? picked : state.chapters)
+          .map(ch => `【${ch.title}】\n${ch.text}`).join('\n\n');
+      } else {
+        record.content.chapters = [];
+        record.content.textContent = $('#text-content').value;
+      }
+    } else {
+      record.content.chapters = [];
     }
     await put('records', normalizeRecord(record));
   } catch (error) {
@@ -974,6 +1409,7 @@ function openDetail(id) {
   const tags = record.tagIds.map(tagOf).filter(Boolean);
   const cover = assetOf(record.coverAssetId) || assets[0];
   const images = assets.filter(a => a.mime.startsWith('image/'));
+  const videos = assets.filter(a => a.mime.startsWith('video/'));
 
   const rows = [
     ['类型', esc(TYPES[record.type].label)],
@@ -987,7 +1423,9 @@ function openDetail(id) {
     ['本地位置', esc(c.localPath || '—')],
     ['原始数量', `图片 ${c.imageCount ?? '—'} · 视频 ${c.videoCount ?? '—'} ${esc(c.quantityNote || '')}`],
     ['附件', `${assets.length} 个（图片 ${images.length} / 视频 ${assets.filter(a => a.mime.startsWith('video/')).length}）`],
+    ...(videos.length ? [['视频信息', videos.map(a => `${esc(a.name)} · ${esc(formatSize(a.size))}${a.duration ? ` · ${esc(formatDuration(a.duration))}` : ''}${a.width ? ` · ${a.width}×${a.height}` : ''}`).join('<br>')]] : []),
     ['角色 / 出演者', esc((c.subjects || []).join('、') || '—')],
+    ...(record.fields || []).filter(f => f.name).map(f => [esc(f.name), esc(f.value)]),
   ];
 
   $('#detail-content').innerHTML = `
@@ -1006,17 +1444,21 @@ function openDetail(id) {
       </div>
       <div class="detail-fields">
         ${rows.map(([label, value]) => `<p><b>${label}：</b>${value}</p>`).join('')}
-        ${record.links.map(url => `<p><b>网址：</b><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></p>`).join('')}
+        ${record.links.map(url => url.length > 42
+          ? `<details class="long-link"><summary><b>网址：</b>${esc(shortUrl(url))}</summary><p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></p></details>`
+          : `<p><b>网址：</b><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></p>`).join('')}
       </div>
       ${tags.length ? `<div class="detail-tags">${tags.map(t => `<span>${esc(t.name)}</span>`).join('')}</div>` : ''}
       ${record.note ? `<p class="detail-note">${esc(record.note)}</p>` : ''}
-      ${c.textContent ? `<div class="text-content">${esc(c.textContent)}</div>` : ''}
+      ${(c.chapters || []).length ? `<h3 class="detail-section-title">目录 · ${c.chapters.length} 章</h3>
+        <div class="chapter-view">${c.chapters.map((ch, index) => `<details><summary>${index + 1}. ${esc(ch.title)}<small>${ch.text.length} 字</small></summary><div class="text-content">${esc(ch.text)}</div></details>`).join('')}</div>`
+        : c.textContent ? `<div class="text-content">${esc(c.textContent)}</div>` : ''}
       ${assets.length ? `<h3 class="detail-section-title">附件</h3>
         <div class="detail-assets">${assets.map(a => a.mime.startsWith('image/')
           ? `<div class="detail-asset"><button class="asset-open" data-view-asset="${esc(a.id)}"><img data-cover="${esc(a.id)}" alt=""></button></div>`
           : `<div class="detail-asset" data-video-asset="${esc(a.id)}"><div class="file-placeholder" style="width:100%;height:100%;display:grid;place-items:center;font-size:26px;color:var(--ink-3)">▶</div><div class="asset-tools"><button data-play-asset="${esc(a.id)}">播放</button><button data-download-asset="${esc(a.id)}">下载</button></div></div>`).join('')}
         </div>` : ''}
-      ${assets.length ? `<div class="data-actions"><button class="ghost-btn" data-detail-action="share">分享附件…</button></div>` : ''}
+      ${assets.length ? `<div class="data-actions"><button class="ghost-btn" data-detail-action="share">${shareSupport() === 'share' ? '分享附件…' : shareSupport() === 'folder' ? '保存到文件夹…' : '下载附件包…'}</button></div>` : ''}
       <p class="hint" style="margin-top:12px">创建于 ${dateLabel(record.createdAt)} · 最后修改 ${dateLabel(record.updatedAt)}</p>
     </div>`;
   $('#detail-dialog').showModal();
@@ -1390,8 +1832,10 @@ async function handleImport(files) {
   message.className = 'inline-message';
   message.textContent = `正在读取 ${files.length} 个文件…`;
   try {
+    const skipAssets = Boolean($('#import-skip-assets')?.checked);
     const prepared = await prepareImport(files, {
       verify: true,
+      skipAssets,
       onProgress: p => { message.textContent = `${p.phase || '校验中'}${p.total ? ` · ${p.done}/${p.total}` : ''}`; },
     });
     const counts = prepared.report.counts;
@@ -1416,7 +1860,7 @@ async function handleImport(files) {
   } catch (error) {
     console.error(error);
     message.className = 'inline-message error';
-    message.textContent = `导入失败：${error.message}`;
+    message.textContent = `导入失败：${error.message}${/quota|storage|空间/i.test(error.message) ? '（浏览器存储空间不足：先删掉一些大附件，或勾选「只导入数据，不导入图片视频」再试）' : ''}`;
     toast(`导入失败：${error.message}`, 5000, 'error');
   } finally {
     $('#import-file').value = '';
@@ -1544,10 +1988,24 @@ function bindEvents() {
 
   // 筛选
   $('#toggle-filters').onclick = () => $('#filter-panel').classList.toggle('hidden');
-  $('#category-filter').onchange = e => { state.category = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
-  $('#status-filter').onchange = e => { state.status = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
-  $('#rights-filter').onchange = e => { state.rights = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
-  $('#sort').onchange = e => { state.sort = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
+  $('#filter-groups').addEventListener('change', event => {
+    const select = event.target.closest('[data-filter-key]');
+    if (!select) return;
+    const key = select.dataset.filterKey;
+    const value = select.value;
+    state.page = 1;
+    state.activeShortcut = '';
+    if (key === 'type') state.type = value || 'all';
+    else if (key === 'category') state.category = value;
+    else if (key === 'status') state.status = value;
+    else if (key === 'rights') state.rights = value;
+    else if (key === 'sort') state.sort = value;
+    else if (key === 'rating') state.rating = Number(value) || 0;
+    else if (key === 'field') state.filterField = value;
+    else if (key === 'tag') state.activeTags = value ? new Set([value]) : new Set();
+    renderLibrary();
+  });
+  $('#edit-filter-groups').onclick = openFilterGroupDialog;
   $('#save-filter-shortcut').onclick = async () => {
     const filter = {};
     if (state.type !== 'all') filter.type = state.type;
@@ -1563,6 +2021,7 @@ function bindEvents() {
   };
   $('#reset-filters').onclick = () => {
     state.category = ''; state.status = ''; state.rights = ''; state.type = 'all'; state.sort = 'updated';
+    state.rating = 0; state.filterField = '';
     state.activeTags = new Set(); state.search = ''; state.page = 1; state.activeShortcut = '';
     $('#search').value = ''; $('#clear-search').hidden = true;
     syncFilterInputs();
@@ -1647,6 +2106,34 @@ function bindEvents() {
 
   // 编辑器
   $('#record-form').addEventListener('submit', saveEditor);
+  $('#add-field').onclick = () => { addCustomFieldRow('', ''); };
+  $('#custom-fields').addEventListener('input', event => {
+    const row = event.target.closest('[data-field-row]');
+    if (!row) return;
+    const key = event.target.dataset.fieldPart;
+    if (key) row.dataset[key] = event.target.value;
+  });
+  $('#custom-fields').addEventListener('click', event => {
+    const del = event.target.closest('[data-remove-field]');
+    if (del) del.closest('[data-field-row]').remove();
+  });
+  $('#import-text').onclick = () => $('#text-file').click();
+  $('#text-file').onchange = event => {
+    if (event.target.files[0]) importTextFile(event.target.files[0]);
+    event.target.value = '';
+  };
+  $('#chapter-list').addEventListener('click', event => {
+    const toggle = event.target.closest('[data-chapter-toggle]');
+    if (toggle) {
+      const index = Number(toggle.dataset.chapterToggle);
+      state.chapterPick.has(index) ? state.chapterPick.delete(index) : state.chapterPick.add(index);
+      applyChapterPick();
+      renderChapterList();
+    }
+    const all = event.target.closest('[data-chapter-all]');
+    if (all) { state.chapters.forEach((_, i) => state.chapterPick.add(i)); applyChapterPick(); renderChapterList(); }
+  });
+  $$('input[name="video-mode"]').forEach(input => input.onchange = updateVideoModeFields);
   $$('.close-editor').forEach(b => b.onclick = () => $('#editor-dialog').close());
   $$('input[name="type"]').forEach(input => input.onchange = updateTypeFields);
   $('#attachments').onchange = event => {
@@ -1703,7 +2190,19 @@ function bindEvents() {
         const blob = await getBlob(id);
         if (meta && blob) parts.push({ blob, name: meta.name });
       }
-      if (!await shareFiles(parts, record.title)) toast('当前浏览器不支持分享附件', 3000, 'error');
+      const support = await shareFiles(parts, record.title);
+      if (!support) {
+        // 真实探测不支持时退回文件夹 / 逐个下载，别只弹一句“不支持”
+        if (await saveBlobsToFolder(parts, { folderName: record.title || '米仓附件' })) {
+          toast('已保存到所选文件夹');
+        } else {
+          for (const part of parts) {
+            downloadBlob(part.blob, part.name);
+            await new Promise(r => setTimeout(r, 350));
+          }
+          toast('此浏览器不支持分享，已改为逐个下载', 3500);
+        }
+      }
     }
     const play = event.target.closest('[data-play-asset]');
     if (play) {
@@ -1748,6 +2247,14 @@ function bindEvents() {
     const edit = event.target.closest('[data-edit-category]');
     const del = event.target.closest('[data-delete-category]');
     const quick = event.target.closest('[data-quick-category]');
+    const toggle = event.target.closest('[data-toggle-category]');
+    if (toggle) {
+      const id = toggle.dataset.toggleCategory;
+      state.collapsedCats.has(id) ? state.collapsedCats.delete(id) : state.collapsedCats.add(id);
+      saveCollapse();
+      renderManage();
+      return;
+    }
     if (add) addCategory(add.dataset.addChild);
     if (edit) addCategory(null, edit.dataset.editCategory);
     if (del) deleteCategory(del.dataset.deleteCategory);
@@ -1756,9 +2263,31 @@ function bindEvents() {
   $('#tag-list').addEventListener('click', event => {
     const edit = event.target.closest('[data-edit-tag]');
     const del = event.target.closest('[data-delete-tag]');
+    const toggle = event.target.closest('[data-toggle-tag-group]');
+    const addIn = event.target.closest('[data-add-tag-to-group]');
+    if (toggle) {
+      const path = toggle.dataset.toggleTagGroup;
+      state.collapsedTags.has(path) ? state.collapsedTags.delete(path) : state.collapsedTags.add(path);
+      saveCollapse();
+      renderManage();
+      return;
+    }
+    if (addIn) { addTag(null, addIn.dataset.addTagToGroup); return; }
     if (edit) addTag(edit.dataset.editTag);
     if (del) deleteTag(del.dataset.deleteTag);
   });
+  $('#collapse-all-categories').onclick = () => {
+    state.categories.forEach(c => { if (state.categories.some(x => x.parentId === c.id)) state.collapsedCats.add(c.id); });
+    saveCollapse();
+    renderManage();
+  };
+  $('#expand-all-categories').onclick = () => { state.collapsedCats.clear(); saveCollapse(); renderManage(); };
+  $('#collapse-all-tags').onclick = () => {
+    for (const t of state.tags) for (const path of groupAncestors(t.group || '未分组')) state.collapsedTags.add(path);
+    saveCollapse();
+    renderManage();
+  };
+  $('#expand-all-tags').onclick = () => { state.collapsedTags.clear(); saveCollapse(); renderManage(); };
 
   // 数据中心
   $('#open-export').onclick = () => openExportDialog(state.selected.size ? 'selection' : 'full');
@@ -1798,6 +2327,13 @@ function bindEvents() {
   });
   $('#import-backup').onclick = () => $('#import-file').click();
   $('#import-file').onchange = event => { if (event.target.files.length) handleImport([...event.target.files]); };
+  $('#import-folder-btn').onclick = () => $('#import-folder').click();
+  $('#import-folder').onchange = event => {
+    const files = [...event.target.files].filter(f => /\.(zip|json)$/i.test(f.name));
+    if (!files.length) { toast('这个文件夹里没有找到 zip 或 json 备份', 3500, 'error'); return; }
+    handleImport(files);
+    event.target.value = '';
+  };
   $('#check-assets').onclick = async () => {
     const result = await checkIntegrity();
     $('#integrity-result').textContent = result.missing.length
@@ -1871,6 +2407,15 @@ function bindEvents() {
       }
     }
   });
+  $('#edit-editor-layout').onclick = openEditorLayoutDialog;
+  $('#download-app-package').onclick = downloadAppPackage;
+  $('#open-online-app').onclick = () => window.open(APP_URL, '_blank', 'noopener');
+  $('#copy-online-link').onclick = async () => {
+    try { await navigator.clipboard.writeText(APP_URL); toast('链接已复制'); }
+    catch { toast(APP_URL, 5000); }
+  };
+  $('#open-source-repo').onclick = () => window.open(REPO_URL, '_blank', 'noopener');
+  $('#open-release-page').onclick = () => window.open(RELEASE_URL, '_blank', 'noopener');
   $('#open-help').onclick = () => openHelp('usage');
   $('#help-btn').onclick = () => openHelp('usage');
   $$('[data-doc]').forEach(btn => btn.addEventListener('click', () => openHelp(btn.dataset.doc)));
@@ -2032,6 +2577,12 @@ async function boot() {
   bindEvents();
   await initDB();
   await loadShortcuts();
+  loadCollapse();
+  const savedGroups = await getMeta('filterGroups');
+  if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups;
+  const savedLayout = await getMeta('editorHidden');
+  if (Array.isArray(savedLayout)) state.editorHidden = new Set(savedLayout);
+  renderLayoutSummary();
   await refresh();
   await setMeta('lastOpenedAt', now());
   registerServiceWorker();
@@ -2046,16 +2597,15 @@ function fillStaticOptions() {
   const statusOptions = STATUS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
   const rightsOptions = RIGHTS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
   const sortOptions = SORTS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
-  $('#status-filter').innerHTML = `<option value="">所有状态</option>${statusOptions}`;
-  $('#rights-filter').innerHTML = `<option value="">所有版权</option>${rightsOptions}`;
-  $('#status').innerHTML = statusOptions;
-  $('#rights').innerHTML = rightsOptions;
-  $('#sort').innerHTML = sortOptions;
-  $('#sort-setting').innerHTML = sortOptions;
-  $('#shortcut-status').innerHTML = `<option value="">不限</option>${statusOptions}`;
-  $('#part-size').innerHTML = PART_SIZES.map(([value, label]) => `<option value="${value}" ${value === PART_SIZES[1][0] ? 'selected' : ''}>${label}</option>`).join('');
-  const initial = { '#status-filter': state.status, '#rights-filter': state.rights, '#sort': state.sort };
-  for (const [sel, value] of Object.entries(initial)) $(sel).value = value;
+  const setOptions = (selector, html) => { const el = $(selector); if (el) el.innerHTML = html; };
+  setOptions('#status', statusOptions);
+  setOptions('#rights', rightsOptions);
+  setOptions('#sort', sortOptions);
+  setOptions('#sort-setting', sortOptions);
+  setOptions('#shortcut-status', `<option value="">不限</option>${statusOptions}`);
+  setOptions('#part-size', PART_SIZES.map(([value, label]) => `<option value="${value}" ${value === PART_SIZES[1][0] ? 'selected' : ''}>${label}</option>`).join(''));
+  const initial = { '#sort': state.sort };
+  for (const [sel, value] of Object.entries(initial)) { const el = $(sel); if (el) el.value = value; }
 }
 
 boot().catch(showFatal);

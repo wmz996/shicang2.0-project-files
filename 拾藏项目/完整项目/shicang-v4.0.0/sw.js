@@ -1,11 +1,11 @@
-// 米仓 4.1 · Service Worker
+// 米仓 4.2 · Service Worker
 // 策略：页面导航走网络优先，静态资源走「先缓存、后台更新」。
 // 这样升级后不会像旧版那样被永久缓存锁死。
-const CACHE = 'shicang-static-v4.1.0';
+const CACHE = 'shicang-static-v4.2.0';
 const CORE = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icon.svg',
   './icon-192.png', './icon-512.png',
-  './src/app.js', './src/db.js', './src/model.js', './src/backup.js', './src/zip.js', './src/docs.js', './src/platform.js',
+  './src/app.js', './src/db.js', './src/model.js', './src/backup.js', './src/zip.js', './src/docs.js', './src/platform.js', './src/media.js', './src/importer.js',
 ];
 
 self.addEventListener('install', event => {

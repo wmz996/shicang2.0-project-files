@@ -44,7 +44,54 @@ export async function saveBlob(blob, name) {
 }
 
 export function canShareFiles() {
-  return typeof navigator !== 'undefined' && typeof navigator.canShare === 'function';
+  // 关键：不能只看 navigator.canShare 是否存在。
+  // 桌面 Chrome / Vivaldi / 部分国产内核都有这个函数，但不支持分享「文件」，
+  // 直接调用会抛 NotSupportedError，界面上却已经显示「分享」按钮 —— 4.1 的坑。
+  if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
+  try {
+    const probe = new File([new Uint8Array(1)], 'probe.zip', { type: 'application/zip' });
+    return navigator.canShare({ files: [probe] });
+  } catch {
+    return false;
+  }
+}
+
+/** 当前平台能怎么把文件交出去：系统分享 / 存到文件夹 / 只能下载。 */
+export function shareSupport() {
+  if (canShareFiles()) return 'share';
+  if (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function') return 'folder';
+  return 'download';
+}
+
+/** 选中一个文件夹，把多个文件写进去（Chromium 系可用）。 */
+export async function saveBlobsToFolder(parts, { folderName = '米仓备份' } = {}) {
+  if (typeof window.showDirectoryPicker !== 'function') return false;
+  try {
+    const dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'micang-export' });
+    const sub = typeof dir.getDirectoryHandle === 'function'
+      ? await dir.getDirectoryHandle(folderName, { create: true })
+      : dir;
+    for (const part of parts) {
+      const handle = await sub.getFileHandle(part.name, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(part.blob);
+      await writable.close();
+    }
+    return true;
+  } catch (error) {
+    return error?.name === 'AbortError' ? 'cancelled' : false;
+  }
+}
+
+/** 分享纯文本（网址、说明），几乎所有移动端浏览器都支持。 */
+export async function shareText(text, title = '米仓') {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+  try {
+    await navigator.share({ text, title });
+    return true;
+  } catch (error) {
+    return error?.name === 'AbortError';
+  }
 }
 
 export async function shareFiles(parts, title) {
@@ -65,7 +112,10 @@ export const platform = {
   name: 'web',
   downloadBlob,
   saveBlob,
+  saveBlobsToFolder,
   canShareFiles,
+  shareSupport,
   shareFiles,
+  shareText,
   toFile,
 };

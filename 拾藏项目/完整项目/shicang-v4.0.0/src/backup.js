@@ -112,6 +112,7 @@ export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress =
     entries.push({ name: 'assets.json', data: jsonBytes(assetMeta) });
     entries.push({ name: 'checksums.json', data: jsonBytes(checksums) });
     if (index === 0) {
+      entries.push({ name: 'records.csv', data: encoder.encode(recordsCsv(data.records, data.categories, data.tags)) });
       entries.push({ name: 'records.json', data: jsonBytes(data.records) });
       entries.push({ name: 'categories.json', data: jsonBytes(data.categories) });
       entries.push({ name: 'tags.json', data: jsonBytes(data.tags) });
@@ -205,6 +206,32 @@ export async function exportJson() {
   return { name: `米仓数据-${today()}.json`, blob, size: blob.size };
 }
 
+function csvCell(value) {
+  const text = String(value ?? '').replace(/\r?\n/g, ' ');
+  return /[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** 给 Excel / Numbers / 其他软件看的纯表格，不依赖米仓也能读。 */
+export function recordsCsv(records, categories = [], tags = []) {
+  const catName = id => {
+    const names = [];
+    let node = categories.find(c => c.id === id), guard = 0;
+    while (node && guard++ < 32) { names.unshift(node.name); node = categories.find(c => c.id === node.parentId); }
+    return names.join(' / ');
+  };
+  const tagName = id => tags.find(t => t.id === id)?.name || '';
+  const head = ['标题', '类型', '作者', '来源', '分类', '标签', '状态', '评分', '版权', '网址', '备注', '自定义字段', '附件数', '创建时间', '修改时间'];
+  const rows = records.map(r => [
+    r.title, r.type, r.author, r.source, catName(r.categoryId),
+    (r.tagIds || []).map(tagName).filter(Boolean).join('、'),
+    r.content?.status || '', r.content?.rating || 0, r.content?.rights || '',
+    (r.links || []).join(' '), (r.note || '').replace(/\n/g, ' '),
+    (r.fields || []).map(f => `${f.name}=${f.value}`).join('; '),
+    (r.assetIds || []).length, r.createdAt || '', r.updatedAt || '',
+  ].map(csvCell).join(','));
+  return `\ufeff${head.join(',')}\n${rows.join('\n')}\n`;
+}
+
 function readmeText(manifest) {
   return `米仓备份包
 版本 ${manifest.appVersion} · 格式 v${manifest.formatVersion}
@@ -213,6 +240,7 @@ function readmeText(manifest) {
 
 包内包含：
 - manifest.json   备份说明与分卷信息
+- records.csv     收藏记录表格（仅第 1 卷，Excel 可直接打开）
 - records.json    收藏记录（仅第 1 卷）
 - categories.json 分类（仅第 1 卷）
 - tags.json       标签（仅第 1 卷）
@@ -321,9 +349,22 @@ async function parseOneZip(file, onProgress) {
   return { manifest, partIndex, partTotal, records, categories, tags, assetMeta, checksums, files };
 }
 
-export async function prepareImport(fileList, { verify = true, onProgress = () => {} } = {}) {
+export async function prepareImport(fileList, { verify = true, skipAssets = false, onProgress = () => {} } = {}) {
   const files = [...fileList];
   if (!files.length) throw new Error('没有选择文件');
+  try {
+    return await prepareImportInner(files, { verify, skipAssets, onProgress });
+  } catch (error) {
+    // 把「哪一步失败」讲清楚：读取 / 校验 / 结构。
+    const stage = error?.stage || '读取';
+    const wrapped = new Error(`${stage}失败：${error?.message || error}`);
+    wrapped.stage = stage;
+    wrapped.cause = error;
+    throw wrapped;
+  }
+}
+
+async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
 
   // JSON 单文件
   if (files.length === 1 && /\.json$/i.test(files[0].name)) {
@@ -351,7 +392,12 @@ export async function prepareImport(fileList, { verify = true, onProgress = () =
   const parsed = [];
   for (const file of files) {
     if (!/\.zip$/i.test(file.name)) throw new Error(`「${file.name}」不是 ZIP 备份`);
-    parsed.push(await parseOneZip(file, p => onProgress({ phase: `读取 ${file.name}`, ...p })));
+    try {
+      parsed.push(await parseOneZip(file, p => onProgress({ phase: `读取 ${file.name}`, ...p })));
+    } catch (error) {
+      error.stage = '读取';
+      throw error;
+    }
   }
 
   const legacy = parsed.filter(p => p.legacyBundle);
@@ -398,8 +444,13 @@ export async function prepareImport(fileList, { verify = true, onProgress = () =
       }
       if (verify && part.checksums[path]) {
         onProgress({ phase: `校验 ${meta.name}`, done, total: 0 });
-        const actual = await sha256(blob);
-        if (actual !== part.checksums[path]) throw new Error(`附件校验失败：${meta.name}（文件可能损坏）`);
+        try {
+          const actual = await sha256(blob);
+          if (actual !== part.checksums[path]) throw new Error(`附件校验失败：${meta.name}（文件可能损坏）`);
+        } catch (error) {
+          error.stage = '校验';
+          throw error;
+        }
       }
       meta.size = blob.size;
       const thumb = part.files.get(`thumbs/${meta.id}.jpg`);
@@ -411,6 +462,16 @@ export async function prepareImport(fileList, { verify = true, onProgress = () =
     }
   }
 
+  if (skipAssets) {
+    // 「只导入数据」：不写附件，记录保留但会丢失文件引用，用于救急。
+    return reconcile({
+      records, categories, tags, assets: [], blobs: new Map(), thumbs: new Map(), legacy: false,
+    }, {
+      legacy: false, conflicts: [],
+      notes: ['这次只导入了记录和元数据，图片视频没有导入。', ...warnings],
+      warnings,
+    });
+  }
   return reconcile({
     records, categories, tags, assets, blobs, thumbs, legacy: false,
   }, { legacy: false, conflicts: [], notes: warnings, warnings });
@@ -439,14 +500,8 @@ async function reconcile(incoming, report) {
     } else if (!old) cats.push(c);
   }
   for (const c of cats) if (c.parentId) c.parentId = catMap.get(c.parentId) || c.parentId;
-  const incomingCatMap = new Map(cats.map(c => [c.id, c]));
-  for (const c of cats) {
-    const parent = c.parentId ? incomingCatMap.get(c.parentId) || existingC.get(c.parentId) : null;
-    if (parent?.parentId) {
-      c.parentId = parent.parentId;
-      report.notes.push(`分类「${c.name}」超过两级，已调整为第二级。`);
-    }
-  }
+  // 4.2 起分类不再限制层级：导入时保持原有父子关系，
+  // 只在下面统一检查父级是否存在（避免出现悬空节点）。
 
   for (const t of incoming.tags) {
     const old = existingT.get(t.id);
@@ -535,7 +590,17 @@ async function reconcile(incoming, report) {
 }
 
 export async function commitPreparedImport(prepared) {
-  await commitImport(prepared.bundle);
+  try {
+    await commitImport(prepared.bundle);
+  } catch (error) {
+    const quota = error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
+    const wrapped = new Error(quota
+      ? '浏览器存储空间不足，写不进去。可以清空回收站、删除不需要的大视频，或先「只导入数据」。'
+      : `写入本地数据库失败：${error?.message || error}`);
+    wrapped.stage = '写入';
+    wrapped.quota = quota;
+    throw wrapped;
+  }
 }
 
 export async function checkIntegrity() {
