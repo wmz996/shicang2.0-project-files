@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install pinned test dependencies
+        working-directory: 拾藏项目/完整项目/shicang-v020
+        run: npm install --no-audit --no-fund
       - name: Run core tests
         working-directory: 拾藏项目/完整项目/shicang-v020
         run: npm test
