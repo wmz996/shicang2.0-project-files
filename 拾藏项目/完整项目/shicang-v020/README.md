@@ -14,7 +14,7 @@
 
 需要 Node.js 22 或更高版本：
 1. `npm install`
-2. `npm run build`（将固定版本 zip.js 复制到本地 vendor，不访问 CDN）
+2. `npm run build`（将固定版本 zip.js 复制到本地 vendor，并生成设置页使用的源码包/开发交接 ZIP；不访问 CDN）
 3. 将本目录部署到 HTTPS 静态托管服务。
 
 不要直接通过 `file://` 打开，因为 IndexedDB、ES modules 和 Service Worker 需要安全上下文。
@@ -32,7 +32,7 @@
 
 ## 数据与隐私
 
-运行数据保存在当前浏览器来源下的 IndexedDB。不同设备、不同浏览器配置文件不会自动共享数据。当前没有自动同步服务，也不会自动上传收藏。备份引擎正在重建，未通过容量测试前不要存放唯一副本。
+运行数据保存在当前浏览器来源下的 IndexedDB。不同设备、不同浏览器配置文件不会自动共享数据。当前没有自动同步服务，也不会自动上传收藏。完整备份/恢复已接入 ZIP64 分卷和 OPFS，但未通过 Android 与真实容量测试前不要存放唯一副本。
 
 ## 未来桌面/原生应用预留
 
@@ -41,7 +41,7 @@
 ## 重要限制
 
 - 新版数据库使用 `micang_library`，旧版数据库 `shicang_library` 不会被自动改写。
-- 当前 `src/backup.js` 仍是旧的内存聚合实现，不可用于大文件备份；新的 ZIP64 流式/分卷引擎尚未接入。
+- `src/backup.js` 保留旧版单文件 ZIP/JSON 兼容导入（100MB 限制）；完整备份使用独立 ZIP64/OPFS 分卷服务。
 - 20GB、500MB、1GB 等容量目标均未通过压力测试。
 - 多设备自动同步尚未实现。
 - CI 成功不等于 Android 实机测试通过。
@@ -53,7 +53,7 @@
 - `src/db.js`：IndexedDB 数据访问与暂存数据集切换。
 - `src/services/`：可复用应用服务。
 - `src/app.js`：当前界面组合与交互入口。
-- `src/backup.js`：旧备份实现，正在替换，不可作为大文件能力依据。
+- `src/backup.js`：旧版 ZIP/JSON 兼容导入；`src/services/backup-*.js`：ZIP64 分卷备份、校验与恢复。
 - `docs/`：实施规格、架构决策、数据模型和交接文档。
 
 
