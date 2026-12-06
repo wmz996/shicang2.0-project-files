@@ -1,6 +1,5 @@
 import { validateBackupBundle } from './backup-validation.js';
 
-const encoder = new TextEncoder();
 const jsonText = value => JSON.stringify(value, null, 2);
 
 function assetMetadata(asset) {
@@ -41,8 +40,7 @@ export async function writeBackupArchiveV3(bundle, {
     storage: 'zip64-stream'
   };
   const zipWriter = new zip.ZipWriter(writer, { zip64: true, bufferedWrite: false });
-  try {
-    const documents = [
+  const documents = [
       ['manifest.json', manifest],
       ['records.json', bundle.records || []],
       ['categories.json', bundle.categories || []],
@@ -53,10 +51,10 @@ export async function writeBackupArchiveV3(bundle, {
       ['sync-meta.json', bundle.syncMeta || []],
       ['assets.json', assets.map(assetMetadata)]
     ];
-    for (const [name, value] of documents) {
+  for (const [name, value] of documents) {
       await zipWriter.add(name, new zip.TextReader(jsonText(value)));
     }
-    for (let index = 0; index < assets.length; index++) {
+  for (let index = 0; index < assets.length; index++) {
       const asset = assets[index];
       await zipWriter.add(`assets/${asset.id}.blob`, new zip.BlobReader(asset.blob), { level: 0 });
       if (asset.thumbnailBlob instanceof Blob) {
@@ -64,14 +62,10 @@ export async function writeBackupArchiveV3(bundle, {
       }
       onProgress({ phase: 'assets', done: index + 1, total: assets.length });
     }
-    onProgress({ phase: 'finalizing', done: 0, total: 1 });
-    const result = await zipWriter.close();
-    onProgress({ phase: 'finalizing', done: 1, total: 1 });
-    return result;
-  } catch (error) {
-    try { await zipWriter.close(); } catch {}
-    throw error;
-  }
+  onProgress({ phase: 'finalizing', done: 0, total: 1 });
+  const result = await zipWriter.close();
+  onProgress({ phase: 'finalizing', done: 1, total: 1 });
+  return result;
 }
 
 export function serializeBackupManifestV3(bundle, createdAt = new Date().toISOString()) {
