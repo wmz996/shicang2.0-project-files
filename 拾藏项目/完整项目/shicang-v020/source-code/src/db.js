@@ -1,3 +1,4 @@
+import { validateBackupBundle } from './services/backup-validation.js';
 const DEFAULT_DB_NAME = 'micang_library';
 const DB_VERSION = 3;
 const ACTIVE_DB_KEY = 'micang-active-database';
@@ -80,6 +81,7 @@ export async function getMeta(key,fallback=null) { const row=await get('meta',ke
 
 /** Import a complete dataset into a separate database. The active database is untouched. */
 export async function createStagingDatabase(bundle,onProgress=()=>{}) {
+  validateBackupBundle(bundle, { requireAssetBlobs: true });
   const allowed=['records','assets','categories','tags','fieldDefinitions','savedViews','meta','syncMeta'];
   for(const key of Object.keys(bundle))if(!allowed.includes(key))throw new Error(`导入包包含未知数据表：${key}`);
   const name=`micang_import_${crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}`;
@@ -148,7 +150,7 @@ export async function commitImport(bundle) {
 
 export async function removeUnreferencedAssets() {
   const [records,assets]=await Promise.all([getAll('records'),getAll('assets')]);
-  const used=new Set(records.flatMap(r=>[...(r.assetIds||[]),r.coverAssetId].filter(Boolean)));
+  const used=new Set(records.flatMap(r=>[...(r.assetIds||[]),r.coverAssetId].filter(Boolean)));for(const a of assets)if(used.has(a.id)&&a.thumbnailAssetId)used.add(a.thumbnailAssetId);
   const orphanIds=assets.filter(a=>!used.has(a.id)).map(a=>a.id);
   if(orphanIds.length){const tx=db.transaction('assets','readwrite'),os=tx.objectStore('assets');orphanIds.forEach(id=>os.delete(id));await transactionDone(tx);}
   return orphanIds.length;
