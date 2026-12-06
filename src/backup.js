@@ -9,6 +9,9 @@ import {
 import { buildZip, readZip, sha256 } from './zip.js';
 
 const encoder = new TextEncoder();
+// 超过这个大小的附件不逐字节算 SHA-256：几百 MB 的视频在手机上算哈希会拖垮页面。
+// 导出时只记大小，导入时用「大小一致 + ZIP CRC」兜底，并在报告里说明。
+const HASH_LIMIT = 64 * 1024 * 1024;
 const jsonBytes = value => encoder.encode(JSON.stringify(value, null, 2));
 
 export const PART_SIZES = [
@@ -72,15 +75,15 @@ export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress =
     for (const asset of group) {
       const blob = await getBlob(asset.id);
       if (!blob) throw new Error(`附件「${asset.name}」的原始文件缺失，无法完整导出`);
-      const hash = asset.sha256 || await sha256(blob);
+      const hash = asset.sha256 || (blob.size <= HASH_LIMIT ? await sha256(blob) : '');
       const path = `assets/${asset.id}.${extOf(asset.name, asset.mime)}`;
       entries.push({ name: path, data: blob });
-      checksums[path] = hash;
+      if (hash) checksums[path] = hash;
       const thumb = asset.hasThumb ? await getBlob(`thumb:${asset.id}`) : null;
       if (thumb) entries.push({ name: `thumbs/${asset.id}.jpg`, data: thumb });
       assetMeta.push({
         id: asset.id, name: asset.name, mime: asset.mime, size: blob.size,
-        sha256: hash, width: asset.width || null, height: asset.height || null,
+        sha256: hash || null, width: asset.width || null, height: asset.height || null,
         hasThumb: Boolean(thumb), createdAt: asset.createdAt,
       });
       processedBytes += blob.size;
@@ -160,15 +163,15 @@ export async function exportRecords(ids, { onProgress = () => {} } = {}) {
   for (const asset of assets) {
     const blob = await getBlob(asset.id);
     if (!blob) throw new Error(`附件「${asset.name}」缺失`);
-    const hash = asset.sha256 || await sha256(blob);
+    const hash = asset.sha256 || (blob.size <= HASH_LIMIT ? await sha256(blob) : '');
     const path = `assets/${asset.id}.${extOf(asset.name, asset.mime)}`;
     entries.push({ name: path, data: blob });
-    checksums[path] = hash;
+    if (hash) checksums[path] = hash;
     const thumb = asset.hasThumb ? await getBlob(`thumb:${asset.id}`) : null;
     if (thumb) entries.push({ name: `thumbs/${asset.id}.jpg`, data: thumb });
     assetMeta.push({
       id: asset.id, name: asset.name, mime: asset.mime, size: blob.size,
-      sha256: hash, width: asset.width || null, height: asset.height || null,
+      sha256: hash || null, width: asset.width || null, height: asset.height || null,
       hasThumb: Boolean(thumb), createdAt: asset.createdAt,
     });
     processed += blob.size;
@@ -333,9 +336,11 @@ async function parseOneZip(file, onProgress) {
   }
   const manifest = JSON.parse(await files.get('manifest.json').text());
   if (manifest.format !== 'shicang-backup') throw new Error(`「${file.name}」不是米仓备份包`);
-  if (Number(manifest.formatVersion) > FORMAT_VERSION) {
-    throw new Error('备份来自更高版本的米仓，请先升级程序再导入');
-  }
+  const versionGap = Number(manifest.formatVersion) > FORMAT_VERSION;
+  // 不再因为「包比程序新」直接拒绝：先尽力导入，未知字段原样保留，最后在报告里提醒。
+  const versionNote = versionGap
+    ? `备份格式 v${manifest.formatVersion} 比当前程序 v${FORMAT_VERSION} 新，已按兼容模式导入；如有个别字段显示不全，请升级程序后再导一次。`
+    : '';
   const partIndex = manifest.part?.index || 1;
   const partTotal = manifest.part?.total || 1;
   let records = [], categories = [], tags = [];
@@ -346,7 +351,7 @@ async function parseOneZip(file, onProgress) {
   }
   const assetMeta = files.has('assets.json') ? JSON.parse(await files.get('assets.json').text()) : [];
   const checksums = files.has('checksums.json') ? JSON.parse(await files.get('checksums.json').text()) : {};
-  return { manifest, partIndex, partTotal, records, categories, tags, assetMeta, checksums, files };
+  return { manifest, partIndex, partTotal, records, categories, tags, assetMeta, checksums, files, versionNote: versionGap };
 }
 
 export async function prepareImport(fileList, { verify = true, skipAssets = false, onProgress = () => {} } = {}) {
@@ -432,18 +437,23 @@ async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
   const warnings = [];
 
   let done = 0;
+  const totalAssets = parsed.reduce((sum, part) => sum + part.assetMeta.length, 0);
   for (const part of parsed) {
     for (const raw of part.assetMeta) {
       const meta = normalizeAsset(raw);
-      const path = Object.keys(part.checksums).find(k => k.startsWith(`assets/${meta.id}.`))
-        || `assets/${meta.id}.${extOf(meta.name, meta.mime)}`;
+      const exact = `assets/${meta.id}.${extOf(meta.name, meta.mime)}`;
+      const path = part.files.has(exact)
+        ? exact
+        : (Object.keys(part.checksums).find(k => k.startsWith(`assets/${meta.id}.`))
+          || [...part.files.keys()].find(k => k.startsWith(`assets/${meta.id}.`))
+          || exact);
       const blob = part.files.get(path);
       if (!blob) {
         warnings.push(`缺少附件文件：${meta.name}`);
         continue;
       }
-      if (verify && part.checksums[path]) {
-        onProgress({ phase: `校验 ${meta.name}`, done, total: 0 });
+      if (verify && part.checksums[path] && blob.size <= HASH_LIMIT) {
+        onProgress({ phase: `校验 ${meta.name}`, done, total: totalAssets });
         try {
           const actual = await sha256(blob);
           if (actual !== part.checksums[path]) throw new Error(`附件校验失败：${meta.name}（文件可能损坏）`);
@@ -451,6 +461,10 @@ async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
           error.stage = '校验';
           throw error;
         }
+      } else if (meta.size && Math.abs(blob.size - meta.size) > 1024) {
+        warnings.push(`附件大小与记录不一致：${meta.name}（记录 ${formatSize(meta.size)}，实际 ${formatSize(blob.size)}）`);
+      } else if (verify && blob.size > HASH_LIMIT) {
+        warnings.push(`大附件未逐字节校验，只核对大小：${meta.name}`);
       }
       meta.size = blob.size;
       const thumb = part.files.get(`thumbs/${meta.id}.jpg`);
@@ -458,8 +472,12 @@ async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
       assets.push(meta);
       blobs.set(meta.id, blob);
       done += 1;
-      onProgress({ phase: '校验附件', done, total: 0 });
+      onProgress({ phase: '校验附件', done, total: totalAssets });
     }
+  }
+
+  if (parsed.some(p => p.versionNote)) {
+    warnings.push('备份格式比当前程序新，已按兼容模式导入；个别新字段可能显示不全，建议升级后再导一次。');
   }
 
   if (skipAssets) {

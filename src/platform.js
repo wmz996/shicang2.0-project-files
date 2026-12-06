@@ -94,16 +94,36 @@ export async function shareText(text, title = '米仓') {
   }
 }
 
-export async function shareFiles(parts, title) {
-  if (!canShareFiles()) return false;
-  const files = parts.map(part => toFile(part.blob, part.name));
-  if (!navigator.canShare({ files })) return false;
+/**
+ * 先把 Blob 包成 File 并缓存。
+ * 系统分享必须在「用户点击」的同一瞬间调用，中间只要 await 过（读库、打包、算校验和），
+ * 浏览器就会判定没有用户手势而拒绝。所以分成两步：准备 → 分享。
+ */
+export function prepareShareFiles(parts) {
+  if (typeof File !== 'function') return [];
   try {
-    await navigator.share({ files, title });
-    return true;
-  } catch (error) {
-    return error?.name === 'AbortError';
+    const files = parts.map(part => toFile(part.blob, part.name));
+    if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return [];
+    return navigator.canShare({ files }) ? files : [];
+  } catch {
+    return [];
   }
+}
+
+/** 同步调用系统分享面板；files 必须已经准备好，调用前不要 await。 */
+export function sharePreparedFiles(files, title) {
+  if (!files?.length) return Promise.resolve(false);
+  try {
+    return navigator.share({ files, title }).then(() => true).catch(error => error?.name === 'AbortError');
+  } catch (error) {
+    return Promise.resolve(error?.name === 'AbortError');
+  }
+}
+
+export async function shareFiles(parts, title) {
+  const files = prepareShareFiles(parts);
+  if (!files.length) return false;
+  return sharePreparedFiles(files, title);
 }
 
 // 原生端可在这里接：云盘上传（WebDAV / 各家 SDK）、文件系统写入、后台导出。
@@ -116,6 +136,8 @@ export const platform = {
   canShareFiles,
   shareSupport,
   shareFiles,
+  prepareShareFiles,
+  sharePreparedFiles,
   shareText,
   toFile,
 };
