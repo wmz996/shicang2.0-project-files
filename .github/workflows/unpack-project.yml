@@ -1,0 +1,64 @@
+name: Extract 0.2.0 project archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extract-project-archive
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate and extract archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import stat
+
+          archive = Path("拾藏_0.2.0_完整项目.zip")
+          destination = Path("拾藏项目/完整项目").resolve()
+          if not archive.is_file():
+              raise SystemExit(f"Archive not found: {archive}")
+
+          with ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  name = info.filename.replace("\\\\", "/")
+                  member = Path(name)
+                  if member.is_absolute() or ".." in member.parts:
+                      raise SystemExit(f"Unsafe ZIP path: {info.filename}")
+                  mode = info.external_attr >> 16
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"Symbolic links are not allowed: {info.filename}")
+                  target = (destination / member).resolve()
+                  if target != destination and destination not in target.parents:
+                      raise SystemExit(f"ZIP path escapes destination: {info.filename}")
+              zf.extractall(destination)
+
+          files = [p for p in destination.rglob("*") if p.is_file()]
+          print(f"Extracted {len(files)} files into {destination}")
+          if not files:
+              raise SystemExit("Archive contained no files")
+          PY
+
+      - name: Commit extracted project
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "拾藏项目/完整项目"
+          if git diff --cached --quiet; then
+            echo "No extracted file changes to commit."
+          else
+            git commit -m "Extract 0.2.0 project archive"
+            git push
+          fi
