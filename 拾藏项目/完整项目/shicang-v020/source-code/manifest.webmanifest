@@ -1,6 +1,6 @@
 {
-  "name": "拾藏 · 个人资料库",
-  "short_name": "拾藏",
+  "name": "米仓 · 个人资料库",
+  "short_name": "米仓",
   "description": "本地优先的个人收藏与数字资料库",
   "start_url": "./",
   "display": "standalone",
