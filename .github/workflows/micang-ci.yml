@@ -23,16 +23,16 @@ jobs:
         working-directory: app
         run: npm install --no-audit --no-fund
       - name: Build offline browser dependencies
-        working-directory: 拾藏项目/完整项目/shicang-v020
+        working-directory: app
         run: npm run build
       - name: Verify generated in-app download archives
-        working-directory: 拾藏项目/完整项目/shicang-v020
+        working-directory: app
         run: node scripts/verify-downloads.mjs
       - name: Run core tests
-        working-directory: 拾藏项目/完整项目/shicang-v020
+        working-directory: app
         run: npm test
       - name: Check JavaScript syntax
-        working-directory: 拾藏项目/完整项目/shicang-v020
+        working-directory: app
         run: |
           node --check src/app.js
           node --check src/backup.js
@@ -44,7 +44,7 @@ jobs:
           node --check src/services/backup-opfs.js
           node --check src/services/sha256.js
       - name: Package Android test build
-        working-directory: 拾藏项目/完整项目/shicang-v020
+        working-directory: app
         run: |
           mkdir -p /tmp/micang-v030-test-build
           cp index.html styles.css manifest.webmanifest sw.js icon-192.png icon-512.png icon.svg /tmp/micang-v030-test-build/
