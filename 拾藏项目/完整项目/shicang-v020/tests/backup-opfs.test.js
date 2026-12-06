@@ -27,7 +27,7 @@ test('OPFS split writer accepts async volume generators and sidecar restores ver
     return {sequence:index+1,fileName:`backup.part${String(index+1).padStart(3,'0')}.zip`,size,sha256:hash,blob:namedBlob(`backup.part${String(index+1).padStart(3,'0')}.zip`,[bytes])};
   });
   const sidecar={format:'micang-backup-volumes',formatVersion:1,backupId:'test-backup',createdAt:'2026-12-06T00:00:00.000Z',archiveFormat:'micang-backup',archiveVersion:3,totalVolumes:volumesMeta.length,volumes:volumesMeta.map(({blob,...v})=>v)};
-  const manifest=namedBlob('backup.manifest.json',[JSON.stringify(sidecar)],'application/json');
+  const manifest=namedBlob('backup-metadata.json',[JSON.stringify(sidecar)],'application/json');
   const restored=await prepareBackupVolumes([...volumesMeta.map(v=>v.blob),manifest]);
   assert.equal(restored.bundle.records[0].title,'分卷恢复测试');
   assert.equal(restored.bundle.assets[0].blob.size,8192);
