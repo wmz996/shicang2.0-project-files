@@ -1,5 +1,5 @@
 // 米仓 4.2 · Service Worker
-// 策略：页面导航走网络优先，静态资源走「先缓存、后台更新」。
+// 策略：页面导航与 JS/CSS 走网络优先，图标等走「先缓存、后台更新」。
 // 这样升级后不会像旧版那样被永久缓存锁死。
 const CACHE = 'shicang-static-v4.3.0';
 const CORE = [
@@ -52,7 +52,24 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // 静态资源：先给缓存，同时在后台更新
+  // 代码与样式：网络优先，保证升级后立刻拿到新版本；断网回退缓存
+  if (/\.(?:js|css|webmanifest)$/.test(url.pathname)) {
+    event.respondWith((async () => {
+      try {
+        const fresh = await fetch(request);
+        if (fresh && fresh.ok) {
+          const cache = await caches.open(CACHE);
+          cache.put(request, fresh.clone());
+        }
+        return fresh;
+      } catch {
+        return (await caches.match(request)) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // 其它静态资源：先给缓存，同时在后台更新
   event.respondWith((async () => {
     const cached = await caches.match(request);
     const network = fetch(request).then(response => {
