@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeRecord, normalizeCategory, normalizeTag, safeHttpUrl, TYPES } from '../src/model.js';
+import { normalizeRecord, normalizeCategory, normalizeTag, safeHttpUrl, TYPES, categoryPath, categoryDescendantIds, canMoveCategory } from '../src/model.js';
 import { zipStore, unzip } from '../src/backup.js';
 
 globalThis.window = globalThis;
@@ -44,4 +44,29 @@ test('ZIP store round-trips UTF-8 names and binary payloads', async () => {
 test('ZIP parser rejects path traversal', async () => {
   const zip = zipStore([{name:'../evil.txt',bytes:new Uint8Array([1])}]);
   await assert.rejects(async () => unzip(await zip.arrayBuffer()), /不安全路径/);
+});
+
+test('category paths and descendant filters support arbitrary depth', () => {
+  const tree = [
+    {id:'a',name:'收藏',parentId:null},
+    {id:'b',name:'图片',parentId:'a'},
+    {id:'c',name:'摄影',parentId:'b'},
+    {id:'d',name:'街拍',parentId:'c'},
+    {id:'e',name:'视频',parentId:'a'}
+  ];
+  assert.equal(categoryPath(tree,'d'),'收藏 / 图片 / 摄影 / 街拍');
+  assert.deepEqual([...categoryDescendantIds(tree,'b')].sort(),['b','c','d']);
+  assert.equal(canMoveCategory(tree,'b','d'),false);
+  assert.equal(canMoveCategory(tree,'d','a'),true);
+  assert.equal(canMoveCategory(tree,'a','missing'),false);
+});
+
+test('category helpers tolerate malformed parent cycles', () => {
+  const malformed = [
+    {id:'x',name:'X',parentId:'y'},
+    {id:'y',name:'Y',parentId:'x'}
+  ];
+  assert.ok(categoryPath(malformed,'x').includes('X'));
+  assert.equal(categoryDescendantIds(malformed,'x').size,2);
+  assert.equal(canMoveCategory(malformed,'x','y'),false);
 });
