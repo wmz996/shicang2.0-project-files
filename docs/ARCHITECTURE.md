@@ -50,7 +50,7 @@ state.assets = assets;
 
 4.0 的策略：
 
-- `CACHE = 'shicang-static-v4.3.0'`，`activate` 时删除其它 `shicang-static*` 缓存。
+- `CACHE = 'shicang-static-v4.4.0'`，`activate` 时删除其它 `shicang-static*` 缓存。
 - 导航请求：网络优先，失败回退缓存的 `index.html`。
 - JS / CSS / manifest：网络优先，成功即写回缓存；断网回退缓存。这样升级后下一次打开就是新代码，不会出现「HTML 更新了、JS 还是旧的」。
 - 图标等不变资源：先返回缓存，同时后台请求并更新缓存（stale-while-revalidate）。
@@ -81,3 +81,10 @@ state.assets = assets;
 - 导入的路径做穿越检查；条目数量上限防止 ZIP 炸弹式的目录攻击。
 - 用户输入在写入 HTML 前统一转义；URL 也转义后放入 `href`。
 - 没有远程请求，没有分析脚本，没有第三方依赖。
+
+## 4.4 背景层与筛选取值
+
+- **壁纸层**：`body::before` 固定铺满，背景图来自 CSS 变量 `--wallpaper-image`；卡片、面板、弹层各自用 `--card`（由 `--card-alpha` 控制的 rgba），因此壁纸不影响文字对比度。壁纸存于 `meta.appearance`，不写入 assets、不进入备份包。
+- **筛选取值**：`state.filterGroups` 只描述「有哪些格子、什么维度」，取值按「维度 + 同维度序号」存：第 1 个格子沿用兼容字段（`state.type`、`state.category`…），第 2 个起放 `state.extraSlots['维度#序号']`。筛选时按格子遍历做 AND，重置与胶囊也按格子处理。这样同一维度可以重复出现且互不覆盖。
+- **导入失败诊断**：`prepareImport` 在读取/校验阶段抛出的错误带 `stage`；`handleImport` 记录每一步、文件、UA 与配额，失败时渲染为可复制的诊断面板。
+

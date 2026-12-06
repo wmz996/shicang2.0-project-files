@@ -160,17 +160,28 @@
         <div class="data-actions secondary-row">
           <button class="ghost-btn" id="import-folder-btn">选择整个文件夹</button>
           <label class="check-row"><input type="checkbox" id="import-skip-assets"><span>只导入数据，不导入图片视频</span></label>
+          <label class="check-row"><span>导入方式</span>
+            <select id="import-mode" class="mini-select">
+              <option value="merge">合并（不覆盖已有）</option>
+              <option value="restore">恢复（覆盖同 ID）</option>
+            </select>
+          </label>
         </div>
         <div id="import-message" class="inline-message"></div>
+        <div id="import-report" class="import-report hidden"></div>
         <p class="hint">带几百 MB 视频的备份包也能导入：新版不再对大附件逐字节算校验和，会直接按大小核对；手机上建议连着充电器、留足存储空间。</p>
       </section>
 
       <section class="panel data-panel">
         <div class="panel-head">
-          <div><h2>资料检查</h2><p>检查记录引用的附件是否缺失。</p></div>
+          <div><h2>资料检查</h2><p>缺附件、悬空分类、没人引用的附件，都在这里查出来。</p></div>
           <button class="small-btn" id="check-assets">开始检查</button>
         </div>
         <div id="integrity-result" class="integrity-result">尚未检查</div>
+        <div class="data-actions secondary-row">
+          <button class="ghost-btn" id="repair-assets" disabled>修复能修的部分</button>
+        </div>
+        <p class="hint">修复只会清掉悬空引用和没人引用的附件，不会去猜文件内容；真的缺了文件，只能重新导入对应的备份。</p>
       </section>
 
       <section class="panel data-panel">
@@ -214,6 +225,38 @@
 
       <section class="panel">
         <div class="panel-head">
+          <div><h2>背景与卡片</h2><p>壁纸只铺在最底层，卡片、列表、面板保持独立的浅底，文字始终清楚。</p></div>
+          <button class="small-btn" id="reset-appearance">恢复默认</button>
+        </div>
+        <label class="setting-row"><span>背景来源<small>不影响收藏数据，也不会被备份带走</small></span>
+          <select id="wallpaper-source">
+            <option value="none">不设壁纸</option>
+            <option value="color">纯色</option>
+            <option value="preset">内置渐变</option>
+            <option value="custom">自己的图片</option>
+          </select>
+        </label>
+        <div class="wallpaper-extra" id="wallpaper-color-row" hidden>
+          <span>背景色</span><input type="color" id="wallpaper-color" value="#eef2f6">
+        </div>
+        <div class="wallpaper-extra" id="wallpaper-preset-row" hidden>
+          <span>渐变</span>
+          <div class="preset-list" id="wallpaper-presets"></div>
+        </div>
+        <div class="wallpaper-extra" id="wallpaper-custom-row" hidden>
+          <button class="small-btn" id="pick-wallpaper">选择图片</button>
+          <button class="ghost-btn" id="clear-wallpaper">清除图片</button>
+          <input id="wallpaper-file" type="file" accept="image/*" hidden>
+          <small id="wallpaper-note" class="hint"></small>
+        </div>
+        <label class="setting-row"><span>卡片底色强度<small>越高越实；调低会透出壁纸，但最低也保证文字清楚</small></span>
+          <input type="range" id="card-strength" min="65" max="100" step="1" value="92">
+        </label>
+        <div class="wallpaper-preview" id="wallpaper-preview"><span>预览：卡片上的文字会保持清晰</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
           <div><h2>快捷入口</h2><p>显示在搜索框下方，一点直达常用视图。</p></div>
           <button class="small-btn" id="add-shortcut">＋ 添加入口</button>
         </div>
@@ -233,6 +276,7 @@
             <input id="field-name-input" placeholder="例如 出版社、ISBN、购入价格" autocomplete="off">
             <button class="small-btn" id="add-field-name">＋ 添加</button>
           </div>
+          <button class="link-row" id="open-field-help"><span>自定义字段怎么用</span><small>字段名和「值」到底是什么，看这一页</small><i>›</i></button>
         </div>
       </section>
 
@@ -268,19 +312,20 @@
 
       <section class="panel">
         <div class="panel-head">
-          <div><h2>应用与缓存</h2><p id="app-version-line">版本 4.3.0 · 离线可用 · 数据格式 v4</p></div>
+          <div><h2>应用与缓存</h2><p id="app-version-line">版本 4.4.0 · 离线可用 · 数据格式 v4</p></div>
           <button class="small-btn" id="check-update">检查更新</button>
         </div>
         <div class="data-actions secondary-row">
           <button class="ghost-btn" id="repair-cache">清理离线缓存并重载</button>
           <button class="ghost-btn" id="export-logs">导出诊断信息</button>
         </div>
-        <p class="hint">清理离线缓存不会删除收藏和附件，只会让页面重新下载最新代码。</p>
+        <p class="hint" id="cache-line">代码缓存：—</p>
+        <p class="hint">清理离线缓存不会删除收藏和附件，只会让页面重新下载最新代码。装成 PWA 后，新版本通常会在下次打开时自动生效；也可以用上面的「检查更新」手动催一次。</p>
       </section>
 
       <section class="panel about-panel">
         <h2>关于米仓</h2>
-        <div class="about-row"><div><b>版本</b><small>4.3.0 · 本地优先 · 数据格式 v4</small></div><span>2026</span></div>
+        <div class="about-row"><div><b>版本</b><small>4.4.0 · 本地优先 · 数据格式 v4</small></div><span>2026</span></div>
         <p class="hint">米仓不提供账号、云同步或自动抓取。所有资料都在你自己的浏览器里。</p>
       </section>
     </section>
@@ -405,11 +450,14 @@
       <p class="hint">附件数量与「原始数量」分开统计：前者是你实际存进来的文件，后者是作品原本的数量。</p>
 
       <div class="field" id="custom-fields-field">
-        <span>自定义字段 <i>想加什么就加什么</i></span>
+        <span>自定义字段 <i>像填表格：左边写「叫什么」，右边写「内容」</i>
+          <button type="button" class="mini-help" id="open-field-help-editor" aria-label="自定义字段怎么用">?</button>
+        </span>
         <div id="custom-fields" class="custom-fields"></div>
+        <p class="cf-empty" id="custom-fields-empty">还没有自定义字段。例如：字段名 <b>出版社</b>，值 <b>中华书局</b>；或者字段名 <b>ISBN</b>，值 <b>9787101003048</b>。</p>
         <datalist id="field-name-options"></datalist>
         <button type="button" class="ghost-btn" id="add-field">＋ 添加一个字段</button>
-        <p class="hint">出版社、ISBN、页码、购入价格、原文链接……固定表单放不下的，都能放这里。</p>
+        <p class="hint">字段名可以复用（会出现在这个下拉列表里），筛选里的「自定义字段」就是按「字段名 + 值」找。</p>
       </div>
 
       <label class="field" id="note-field"><span>备注</span><textarea id="note" rows="3" placeholder="补充说明、检索线索……"></textarea></label>

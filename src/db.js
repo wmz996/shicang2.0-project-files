@@ -78,6 +78,9 @@ export async function initDB() {
 
 export const getAll = async store => (await request(db.transaction(store, 'readonly').objectStore(store).getAll())) || [];
 export const get = (store, id) => request(db.transaction(store, 'readonly').objectStore(store).get(id));
+export async function getAllKeys(store) {
+  return (await request(db.transaction(store, 'readonly').objectStore(store).getAllKeys())) || [];
+}
 
 export async function put(store, value) {
   const tx = db.transaction(store, 'readwrite');

@@ -1,6 +1,7 @@
 // 米仓 4.0 · 备份、导出与导入
 import {
   getAll, getAllAssets, getBlob, commitImport, getMeta, setMeta,
+  getAllKeys, putMany, removeMany, deleteBlobs,
 } from './db.js';
 import {
   APP_VERSION, FORMAT_VERSION, uid, now, normalizeRecord, normalizeAsset,
@@ -332,7 +333,7 @@ async function parseOneZip(file, onProgress) {
       const old = JSON.parse(await files.get('collection.json').text());
       return { legacyBundle: legacyConvert(old.items || [], files) };
     }
-    throw new Error(`「${file.name}」不是米仓备份包`);
+    throw new Error(`「${file.name}」里没有找到 manifest.json，不像米仓备份包`);
   }
   const manifest = JSON.parse(await files.get('manifest.json').text());
   if (manifest.format !== 'shicang-backup') throw new Error(`「${file.name}」不是米仓备份包`);
@@ -354,25 +355,46 @@ async function parseOneZip(file, onProgress) {
   return { manifest, partIndex, partTotal, records, categories, tags, assetMeta, checksums, files, versionNote: versionGap };
 }
 
-export async function prepareImport(fileList, { verify = true, skipAssets = false, onProgress = () => {} } = {}) {
+export async function prepareImport(fileList, { verify = true, skipAssets = false, mode = 'merge', onProgress = () => {} } = {}) {
   const files = [...fileList];
   if (!files.length) throw new Error('没有选择文件');
   try {
-    return await prepareImportInner(files, { verify, skipAssets, onProgress });
+    return await prepareImportInner(files, { verify, skipAssets, mode, onProgress });
   } catch (error) {
     // 把「哪一步失败」讲清楚：读取 / 校验 / 结构。
     const stage = error?.stage || '读取';
-    const wrapped = new Error(`${stage}失败：${error?.message || error}`);
+    const raw = String(error?.message || error);
+    const wrapped = new Error(raw.startsWith(`${stage}失败`) ? raw : `${stage}失败：${raw}`);
     wrapped.stage = stage;
     wrapped.cause = error;
     throw wrapped;
   }
 }
 
-async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
+// 读文件头：既能确认文件真的可读（安卓上从网盘选的文件常常读不到），
+// 也能按内容而不是按后缀判断是 ZIP 还是 JSON。
+async function sniffFile(file) {
+  let head;
+  try {
+    head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
+  } catch (error) {
+    const wrapped = new Error(`读不到「${file.name}」。如果它还在网盘/聊天软件里，请先下载到手机本地再导入；也可能是文件被移动或没有读取权限。`);
+    wrapped.stage = '读取';
+    wrapped.cause = error;
+    throw wrapped;
+  }
+  const isZip = head[0] === 0x50 && head[1] === 0x4B;
+  const text = new TextDecoder().decode(head).replace(/^\uFEFF/, '').trimStart();
+  const isJson = !isZip && (text.startsWith('{') || text.startsWith('['));
+  return { isZip, isJson, head };
+}
+
+async function prepareImportInner(files, { verify, skipAssets, mode, onProgress }) {
+  const sniffed = [];
+  for (const file of files) sniffed.push(await sniffFile(file));
 
   // JSON 单文件
-  if (files.length === 1 && /\.json$/i.test(files[0].name)) {
+  if (files.length === 1 && sniffed[0].isJson) {
     const doc = JSON.parse(await files[0].text());
     let bundle;
     const report = { legacy: false, notes: [], conflicts: [], warnings: [] };
@@ -391,16 +413,24 @@ async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
     } else {
       throw new Error('JSON 数据格式无法识别');
     }
-    return reconcile(bundle, report);
+    return reconcile(bundle, report, { mode });
   }
 
   const parsed = [];
-  for (const file of files) {
-    if (!/\.zip$/i.test(file.name)) throw new Error(`「${file.name}」不是 ZIP 备份`);
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    if (!sniffed[i].isZip) throw new Error(`「${file.name}」不是 ZIP 备份（文件头不是 PK，可能没有下载完整）`);
     try {
       parsed.push(await parseOneZip(file, p => onProgress({ phase: `读取 ${file.name}`, ...p })));
     } catch (error) {
       error.stage = '读取';
+      const signature = `${error?.name || ''} ${error?.message || ''}`;
+      if (/NotReadable|could not be read|UPLOAD_FILE_CHANGED|no such file|Failed to fetch/i.test(signature)) {
+        const wrapped = new Error(`读不到「${file.name}」的内容。多半是文件还在网盘/聊天软件里没有真正下载到手机，或者选完之后被移动了。请先把 ZIP 复制到「下载」目录，再重新选择。`);
+        wrapped.stage = '读取';
+        wrapped.cause = error;
+        throw wrapped;
+      }
       throw error;
     }
   }
@@ -411,7 +441,7 @@ async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
     const b = legacy[0].legacyBundle;
     return reconcile(b, {
       legacy: true, conflicts: [], notes: ['识别为旧版收藏索引 ZIP。旧备份中没有打包的文件无法恢复。'], warnings: [],
-    });
+    }, { mode });
   }
 
   const first = parsed[0];
@@ -488,14 +518,14 @@ async function prepareImportInner(files, { verify, skipAssets, onProgress }) {
       legacy: false, conflicts: [],
       notes: ['这次只导入了记录和元数据，图片视频没有导入。', ...warnings],
       warnings,
-    });
+    }, { mode });
   }
   return reconcile({
     records, categories, tags, assets, blobs, thumbs, legacy: false,
-  }, { legacy: false, conflicts: [], notes: warnings, warnings });
+  }, { legacy: false, conflicts: [], notes: warnings, warnings }, { mode });
 }
 
-async function reconcile(incoming, report) {
+async function reconcile(incoming, report, { mode = 'merge' } = {}) {
   const [currentRecords, currentAssets, currentCats, currentTags] = await Promise.all([
     getAll('records'), getAll('assets'), getAll('categories'), getAll('tags'),
   ]);
@@ -507,10 +537,15 @@ async function reconcile(incoming, report) {
   const catMap = new Map(), tagMap = new Map(), assetMap = new Map();
   const cats = [], tags = [], assets = [], records = [];
   let skipped = 0;
+  let updated = 0;
+  const restore = mode === 'restore';
 
   for (const c of incoming.categories) {
     const old = existingC.get(c.id);
-    if (old && (old.name !== c.name || old.parentId !== c.parentId)) {
+    if (old && restore) {
+      cats.push(c);
+      updated += 1;
+    } else if (old && (old.name !== c.name || old.parentId !== c.parentId)) {
       const id = uid();
       catMap.set(c.id, id);
       cats.push({ ...c, id });
@@ -523,7 +558,10 @@ async function reconcile(incoming, report) {
 
   for (const t of incoming.tags) {
     const old = existingT.get(t.id);
-    if (old && (old.name !== t.name || old.group !== t.group)) {
+    if (old && restore) {
+      tags.push(t);
+      updated += 1;
+    } else if (old && (old.name !== t.name || old.group !== t.group)) {
       const id = uid();
       tagMap.set(t.id, id);
       tags.push({ ...t, id });
@@ -541,6 +579,10 @@ async function reconcile(incoming, report) {
       if (oldHash && a.sha256 && oldHash === a.sha256) {
         assetMap.set(a.id, a.id);
         skipped += 1;
+      } else if (restore) {
+        assets.push(a);
+        assetMap.set(a.id, a.id);
+        updated += 1;
       } else {
         const id = uid();
         assets.push({ ...a, id });
@@ -560,6 +602,7 @@ async function reconcile(incoming, report) {
     if (old) {
       const comparable = x => JSON.stringify({ ...x, updatedAt: null });
       if (comparable(old) === comparable(r)) { skipped += 1; continue; }
+      if (restore) { records.push(r); updated += 1; continue; }
       r.id = uid();
       report.conflicts.push(`记录 ID 冲突：${r.title}（已作为新记录导入）`);
     }
@@ -602,7 +645,7 @@ async function reconcile(incoming, report) {
     report: {
       ...report,
       counts: { records: records.length, categories: cats.length, tags: tags.length, assets: assets.length },
-      skipped,
+      skipped, updated, mode,
     },
   };
 }
@@ -621,14 +664,89 @@ export async function commitPreparedImport(prepared) {
   }
 }
 
+// 只读检查：找出「记录指向了不存在的附件」「附件没人引用」「分类父级不存在」
+// 「标签引用失效」「附件元数据存在但二进制丢了」。检查与修复分开，修复前要确认。
 export async function checkIntegrity() {
-  const [records, assets] = await Promise.all([getAll('records'), getAllAssets()]);
-  const ids = new Set(assets.map(a => a.id));
+  const [records, assets, categories, tags, blobKeys] = await Promise.all([
+    getAll('records'), getAllAssets(), getAll('categories'), getAll('tags'), getAllKeys('blobs').catch(() => []),
+  ]);
+  const assetIds = new Set(assets.map(a => a.id));
+  const catIds = new Set(categories.map(c => c.id));
+  const tagIds = new Set(tags.map(t => t.id));
+  const blobSet = new Set(blobKeys);
+  const referenced = new Set();
+
   const missing = [];
+  const badCategory = [];
+  const badTags = [];
+  const noBlob = [];
   for (const r of records) {
-    for (const id of r.assetIds || []) if (!ids.has(id)) missing.push({ record: r.title, assetId: id });
+    for (const id of r.assetIds || []) {
+      referenced.add(id);
+      if (!assetIds.has(id)) missing.push({ record: r.title, assetId: id });
+    }
+    if (r.categoryId && !catIds.has(r.categoryId)) badCategory.push({ record: r.title, categoryId: r.categoryId });
+    for (const id of r.tagIds || []) if (!tagIds.has(id)) badTags.push({ record: r.title, tagId: id });
   }
-  return { records: records.length, assets: assets.length, missing };
+  for (const a of assets) {
+    if (!referenced.has(a.id)) continue;
+    if (!blobSet.has(a.id)) noBlob.push({ name: a.name, assetId: a.id });
+  }
+  const orphanAssets = assets.filter(a => !referenced.has(a.id));
+  const orphanBlobs = blobKeys.filter(k => !String(k).startsWith('thumb:') && !assetIds.has(k));
+  const orphanThumbs = blobKeys.filter(k => String(k).startsWith('thumb:') && !assetIds.has(String(k).slice(6)));
+  const orphanCats = categories.filter(c => c.parentId && !catIds.has(c.parentId));
+
+  const live = records.filter(r => !r.deletedAt);
+  const trash = records.filter(r => r.deletedAt);
+  const liveIds = new Set(live.flatMap(r => r.assetIds || []));
+  const sum = list => list.reduce((total, a) => total + (a.size || 0), 0);
+  const typeBytes = { image: 0, video: 0, other: 0, trash: 0 };
+  for (const a of assets) {
+    if (!liveIds.has(a.id)) { if (trash.length) typeBytes.trash += a.size || 0; continue; }
+    if (a.mime.startsWith('image/')) typeBytes.image += a.size || 0;
+    else if (a.mime.startsWith('video/')) typeBytes.video += a.size || 0;
+    else typeBytes.other += a.size || 0;
+  }
+
+  const problems = missing.length + badCategory.length + badTags.length + noBlob.length + orphanAssets.length + orphanCats.length;
+  return {
+    records: records.length, live: live.length, trash: trash.length, assets: assets.length,
+    missing, badCategory, badTags, noBlob, orphanAssets, orphanBlobs, orphanThumbs, orphanCats,
+    typeBytes, problems,
+    ok: problems === 0,
+  };
+}
+
+// 修复：只能做安全动作——清掉悬空引用、把不存在的父级变一级、删掉没人引用的附件与缩略图。
+// 不做「补文件」这种做不到的事，所以缺文件只会提示重新导入。
+export async function repairIntegrity(report) {
+  const patched = [];
+  const records = await getAll('records');
+  const catIds = new Set((await getAll('categories')).map(c => c.id));
+  const tagIds = new Set((await getAll('tags')).map(t => t.id));
+  const assetIds = new Set((await getAllAssets()).map(a => a.id));
+  for (const r of records) {
+    let changed = false;
+    const nextAssets = (r.assetIds || []).filter(id => assetIds.has(id));
+    if (nextAssets.length !== (r.assetIds || []).length) { r.assetIds = nextAssets; changed = true; }
+    if (r.categoryId && !catIds.has(r.categoryId)) { r.categoryId = null; changed = true; }
+    const nextTags = (r.tagIds || []).filter(id => tagIds.has(id));
+    if (nextTags.length !== (r.tagIds || []).length) { r.tagIds = nextTags; changed = true; }
+    if (r.coverAssetId && !nextAssets.includes(r.coverAssetId)) { r.coverAssetId = nextAssets[0] || null; changed = true; }
+    if (changed) { r.updatedAt = new Date().toISOString(); patched.push(r); }
+  }
+  if (patched.length) await putMany('records', patched);
+  const categories = await getAll('categories');
+  const fixedCats = categories.filter(c => c.parentId && !catIds.has(c.parentId)).map(c => ({ ...c, parentId: null }));
+  if (fixedCats.length) await putMany('categories', fixedCats);
+  if (report.orphanAssets?.length) {
+    await removeMany('assets', report.orphanAssets.map(a => a.id));
+    await deleteBlobs(report.orphanAssets.map(a => a.id));
+  }
+  const strayBlobs = [...(report.orphanBlobs || []), ...(report.orphanThumbs || [])];
+  if (strayBlobs.length) await deleteBlobs(strayBlobs);
+  return { records: patched.length, categories: fixedCats.length, assets: report.orphanAssets?.length || 0, blobs: strayBlobs.length };
 }
 
 export async function lastBackupInfo() {

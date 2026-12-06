@@ -1,7 +1,7 @@
 // 米仓 4.2 · Service Worker
 // 策略：页面导航与 JS/CSS 走网络优先，图标等走「先缓存、后台更新」。
 // 这样升级后不会像旧版那样被永久缓存锁死。
-const CACHE = 'shicang-static-v4.3.0';
+const CACHE = 'shicang-static-v4.4.0';
 const CORE = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icon.svg',
   './icon-192.png', './icon-512.png',

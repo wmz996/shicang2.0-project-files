@@ -10,7 +10,7 @@ import {
 } from './model.js';
 import {
   exportBackup, exportRecords, exportJson, prepareImport, commitPreparedImport,
-  checkIntegrity, lastBackupInfo, PART_SIZES,
+  checkIntegrity, repairIntegrity, lastBackupInfo, PART_SIZES,
 } from './backup.js';
 import { DOC_SECTIONS, docAsMarkdown, allDocsMarkdown } from './docs.js';
 import { sha256, buildZip } from './zip.js';
@@ -28,7 +28,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 
 const APP_URL = 'https://wmz996.github.io/shicang2.0-project-files/';
 const REPO_URL = 'https://github.com/wmz996/shicang2.0-project-files';
-const RELEASE_URL = `${REPO_URL}/releases/tag/v4.3.0`;
+const RELEASE_URL = `${REPO_URL}/releases/tag/v4.4.0`;
 const PAGE_SIZE = 48;
 const DEFAULT_SHORTCUTS = [
   { id: 'sc-all', label: '全部', icon: '▦', kind: 'filter', filter: {} },
@@ -63,8 +63,12 @@ const state = {
   exportMode: 'full', exportParts: [],
   filterGroups: DEFAULT_FILTER_GROUPS.slice(),
   filterField: '',
+  // 同一维度可以放多个筛选格（例如两个「自定义字段」）。第 1 个用上面的老字段，
+  // 第 2 个起存在这里，键是 `${维度}#${序号}`，互相 AND。
+  extraSlots: {},
   fieldNames: [],
   tagGroups: [],
+  appearance: null,
   editorHidden: new Set(),
   collapsedCats: new Set(), collapsedTags: new Set(),
   chapters: [], chapterPick: new Set(), importingText: false,
@@ -283,22 +287,12 @@ function renderAll() {
 function renderLibrary() {
   const query = state.search.trim().toLowerCase();
   let rows = state.records.filter(isLive).filter(r => {
-    if (state.type !== 'all' && r.type !== state.type) return false;
-    if (!categoryMatches(r, state.category)) return false;
-    if (state.status && r.content.status !== state.status) return false;
-    if (state.rights && r.content.rights !== state.rights) return false;
-    if (state.rating && (r.content.rating || 0) < state.rating) return false;
-    if (state.filterField) {
-      let name = '';
-      let value = '';
-      try { [name, value] = JSON.parse(state.filterField); } catch { [name, value] = state.filterField.split('\u0000'); }
-      if (!(r.fields || []).some(f => f.name === name && (value === '*' ? Boolean(f.value) : f.value === value))) return false;
-    }
+    if (!matchesFilterSlots(r)) return false;
     if (state.activeTags.size && ![...state.activeTags].every(id => r.tagIds.includes(id))) return false;
     if (query && !recordText(r).includes(query)) return false;
     return true;
   });
-  const sortKey = state.sort;
+  const sortKey = sortSlotValue();
   rows.sort((a, b) => {
     if (sortKey === 'title') return a.title.localeCompare(b.title, 'zh-Hans-CN');
     if (sortKey === 'created') return b.createdAt.localeCompare(a.createdAt);
@@ -321,13 +315,14 @@ function renderLibrary() {
     : `${rows.length} 条结果 · 共 ${total} 条`;
   $('#empty-state').classList.toggle('hidden', rows.length > 0);
   if (!rows.length) {
-    const filtered = Boolean(query || state.type !== 'all' || state.category || state.status || state.rights || state.activeTags.size);
+    const filtered = Boolean(query || hasAnyFilterSlot() || state.activeTags.size);
     $('#empty-title').textContent = filtered ? '没有匹配的收藏' : '这里还空着';
     $('#empty-desc').textContent = filtered ? '换个关键词，或重置筛选试试。' : '添加图片组、视频、网址或文本资料。';
     $('#empty-add').textContent = filtered ? '重置筛选' : '添加第一条收藏';
   }
   $('#load-more').classList.toggle('hidden', limited.length >= rows.length);
-  $('#active-filter-label').textContent = `${state.category ? categoryPath(catOf(state.category)) : '全部分类'} · ${SORTS.find(s => s[0] === state.sort)?.[1] || '最近修改'}`;
+  const catSlot = slotValue('category', 0);
+  $('#active-filter-label').textContent = `${catSlot ? categoryPath(catOf(catSlot)) : '全部分类'} · ${SORTS.find(s => s[0] === sortSlotValue())?.[1] || '最近修改'}`;
 
   $$('#type-tabs button').forEach(b => {
     b.classList.toggle('selected', b.dataset.type === state.type);
@@ -336,7 +331,7 @@ function renderLibrary() {
   $$('#density button').forEach(b => b.classList.toggle('selected', b.dataset.density === state.density));
 
   renderFilterGroups();
-  const activeFilterCount = [state.category, state.status, state.rights, state.rating, state.filterField, state.activeTags.size].filter(Boolean).length;
+  const activeFilterCount = allActiveSlots().length + state.activeTags.size;
   const countDot = $('#filter-count');
   countDot.hidden = activeFilterCount === 0;
   countDot.textContent = activeFilterCount;
@@ -347,7 +342,7 @@ function renderLibrary() {
   $('#select-mode').classList.toggle('active', state.selecting);
 
   // 标签跟着当前范围走：先给「当前分类/筛选结果」里用得最多的标签，再补全库标签
-  const scope = state.records.filter(isLive).filter(r => categoryMatches(r, state.category));
+  const scope = state.records.filter(isLive).filter(r => categoryMatches(r, catSlot));
   const countIn = list => tag => list.filter(r => r.tagIds.includes(tag)).length;
   const countScoped = countIn(scope);
   const countAll = countIn(state.records.filter(isLive));
@@ -541,6 +536,7 @@ function applyShortcut(s) {
   }
   // 其他入口都回到资料库并重置筛选
   state.type = 'all'; state.category = ''; state.status = ''; state.rights = '';
+  state.rating = 0; state.filterField = ''; state.extraSlots = {};
   state.activeTags = new Set(); state.search = ''; state.sort = 'updated'; state.page = 1;
   $('#search').value = '';
   $('#clear-search').hidden = true;
@@ -553,9 +549,17 @@ function applyShortcut(s) {
     if (f.type) state.type = f.type;
     if (f.status) state.status = f.status;
     if (f.rights) state.rights = f.rights;
+    if (f.rating) state.rating = Number(f.rating) || 0;
+    if (f.field) state.filterField = f.field;
     if (f.categoryId && catOf(f.categoryId)) state.category = f.categoryId;
     if (f.tagId && tagOf(f.tagId)) state.activeTags = new Set([f.tagId]);
     if (f.sort) state.sort = f.sort;
+    if (Array.isArray(f.slots)) {
+      for (const slot of f.slots) {
+        const index = state.filterGroups.filter(dim => dim === slot.dim).length;
+        setSlotValue(slot.dim, index, slot.value);
+      }
+    }
   }
   syncFilterInputs();
   switchView('library');
@@ -584,66 +588,172 @@ function filterFieldOptions() {
   return [...seen.entries()].slice(0, 160).map(([value, label]) => [value, label]);
 }
 
-function filterGroupControl(key) {
+/* ---------- 筛选格：同维度可以放多个，各自独立取值 ---------- */
+// 第 1 个格子沿用老字段（兼容快捷入口、类型页签、旧设置），第 2 个起放进 extraSlots。
+function slotKey(dim, index) { return `${dim}#${index}`; }
+function slotValue(dim, index) {
+  if (index === 0) {
+    if (dim === 'type') return state.type || 'all';
+    if (dim === 'category') return state.category || '';
+    if (dim === 'status') return state.status || '';
+    if (dim === 'rights') return state.rights || '';
+    if (dim === 'rating') return state.rating ? String(state.rating) : '';
+    if (dim === 'sort') return state.sort || 'updated';
+    if (dim === 'field') return state.filterField || '';
+    if (dim === 'tag') return state.activeTags.size === 1 ? [...state.activeTags][0] : '';
+    return '';
+  }
+  const raw = state.extraSlots[slotKey(dim, index)];
+  if (raw === undefined || raw === null) return dim === 'type' ? 'all' : dim === 'sort' ? 'updated' : '';
+  return String(raw);
+}
+function setSlotValue(dim, index, value) {
+  if (index === 0) {
+    if (dim === 'type') state.type = value || 'all';
+    else if (dim === 'category') state.category = value || '';
+    else if (dim === 'status') state.status = value || '';
+    else if (dim === 'rights') state.rights = value || '';
+    else if (dim === 'rating') state.rating = Number(value) || 0;
+    else if (dim === 'sort') state.sort = value || 'updated';
+    else if (dim === 'field') state.filterField = value || '';
+    else if (dim === 'tag') state.activeTags = value ? new Set([value]) : new Set();
+    return;
+  }
+  if (value === '' || value === null || value === undefined) delete state.extraSlots[slotKey(dim, index)];
+  else state.extraSlots[slotKey(dim, index)] = String(value);
+}
+// 每个格子在「同维度」里的序号：第 1 个是 0，第 2 个是 1……
+function slotIndexOf(groupIndex) {
+  const dim = state.filterGroups[groupIndex];
+  let n = 0;
+  for (let i = 0; i < groupIndex; i++) if (state.filterGroups[i] === dim) n += 1;
+  return n;
+}
+function setSlotValueAt(groupIndex, value) {
+  setSlotValue(state.filterGroups[groupIndex], slotIndexOf(groupIndex), value);
+}
+function slotValueAt(groupIndex) {
+  return slotValue(state.filterGroups[groupIndex], slotIndexOf(groupIndex));
+}
+function parseFieldValue(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return { name: parsed[0], value: parsed[1] };
+  } catch { /* 兼容旧格式 */ }
+  const [name, value] = String(raw).split('\u0000');
+  return { name, value };
+}
+function recordHasFieldValue(record, raw) {
+  const parsed = parseFieldValue(raw);
+  if (!parsed || !parsed.name) return true;
+  return (record.fields || []).some(f => f.name === parsed.name
+    && (parsed.value === '*' ? Boolean(f.value) : f.value === parsed.value));
+}
+function fieldValueLabel(raw) {
+  const parsed = parseFieldValue(raw);
+  if (!parsed) return '自定义字段';
+  return parsed.value === '*' ? `字段：${parsed.name}（有值即可）`
+    : `字段：${parsed.name} = ${String(parsed.value).length > 12 ? `${String(parsed.value).slice(0, 12)}…` : parsed.value}`;
+}
+function matchesFilterSlots(record) {
+  let ok = true;
+  state.filterGroups.forEach((dim, groupIndex) => {
+    if (!ok) return;
+    const index = slotIndexOf(groupIndex);
+    if (dim === 'tag' && index === 0) return; // 第 1 个标签格由上方标签条统一管
+    let value = slotValueAt(groupIndex);
+    if (value === '' || value === null || value === undefined) return;
+    if (dim === 'sort') return;
+    if (dim === 'type') { if (value !== 'all' && record.type !== value) ok = false; }
+    else if (dim === 'category') { if (!categoryMatches(record, value)) ok = false; }
+    else if (dim === 'status') { if (record.content.status !== value) ok = false; }
+    else if (dim === 'rights') { if (record.content.rights !== value) ok = false; }
+    else if (dim === 'rating') { if ((record.content.rating || 0) < Number(value)) ok = false; }
+    else if (dim === 'tag') { if (!record.tagIds.includes(value)) ok = false; }
+    else if (dim === 'field') { if (!recordHasFieldValue(record, value)) ok = false; }
+  });
+  return ok;
+}
+function allActiveSlots() {
+  const out = [];
+  state.filterGroups.forEach((dim, groupIndex) => {
+    if (dim === 'tag') return;
+    if (dim === 'sort') return;
+    const value = slotValueAt(groupIndex);
+    if (value !== '' && value !== 'all' && value !== null && value !== undefined) {
+      out.push({ dim, groupIndex, value });
+    }
+  });
+  if (state.activeTags.size) out.push({ dim: 'tag', groupIndex: -1, value: [...state.activeTags] });
+  return out;
+}
+function hasAnyFilterSlot() { return allActiveSlots().length > 0; }
+function sortSlotValue() {
+  const index = state.filterGroups.indexOf('sort');
+  return index >= 0 ? slotValueAt(index) : 'updated';
+}
+
+function filterGroupControl(key, groupIndex) {
   const label = FILTER_DIMENSIONS[key]?.label || key;
-  const head = `<span>${esc(label)}<button type="button" class="filter-reset" data-reset-filter="${key}" aria-label="只重置这一项" title="只重置这一项">×</button></span>`;
+  const index = slotIndexOf(groupIndex);
+  const current = slotValue(key, index);
+  const dupNote = index > 0 ? '<em class="filter-dup">并列</em>' : '';
+  const head = `<span>${esc(label)}${dupNote}<button type="button" class="filter-reset" data-reset-filter="${groupIndex}" aria-label="只重置这一项" title="只重置这一项">×</button></span>`;
+  const select = (options, emptyText) => `<select data-filter-key="${key}" data-filter-slot="${groupIndex}">${emptyText !== null ? `<option value="" ${current === '' ? 'selected' : ''}>${esc(emptyText)}</option>` : ''}${options.map(([value, text]) => `<option value="${esc(value)}" ${current === String(value) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select>`;
   if (key === 'type') {
-    const options = [['all', '全部类型'], ...Object.entries(TYPES).map(([value, t]) => [value, t.short])];
-    return `<label class="filter-field">${head}<select data-filter-key="type">${options.map(([value, text]) => `<option value="${esc(value)}" ${state.type === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+    return `<label class="filter-field">${head}${select([['all', '全部类型'], ...Object.entries(TYPES).map(([value, t]) => [value, t.short])], null)}</label>`;
   }
   if (key === 'category') {
     const options = state.categories.slice().sort((a, b) => categoryPath(a).localeCompare(categoryPath(b), 'zh-Hans-CN'))
       .map(c => [c.id, categoryPath(c)]);
-    return `<label class="filter-field">${head}<select data-filter-key="category"><option value="">所有分类</option>${options.map(([value, text]) => `<option value="${esc(value)}" ${state.category === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+    return `<label class="filter-field">${head}${select(options, '所有分类')}</label>`;
   }
-  if (key === 'status') {
-    return `<label class="filter-field">${head}<select data-filter-key="status"><option value="">所有状态</option>${STATUS.map(([value, text]) => `<option value="${esc(value)}" ${state.status === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
-  }
-  if (key === 'rights') {
-    return `<label class="filter-field">${head}<select data-filter-key="rights"><option value="">所有版权</option>${RIGHTS.map(([value, text]) => `<option value="${esc(value)}" ${state.rights === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
-  }
+  if (key === 'status') return `<label class="filter-field">${head}${select(STATUS, '所有状态')}</label>`;
+  if (key === 'rights') return `<label class="filter-field">${head}${select(RIGHTS, '所有版权')}</label>`;
   if (key === 'sort') {
-    return `<label class="filter-field">${head}<select data-filter-key="sort">${SORTS.map(([value, text]) => `<option value="${esc(value)}" ${state.sort === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+    if (index > 0) return `<label class="filter-field">${head}<span class="filter-locked">排序只认第一个排序格</span></label>`;
+    return `<label class="filter-field">${head}${select(SORTS, null)}</label>`;
   }
   if (key === 'rating') {
-    return `<label class="filter-field">${head}<select data-filter-key="rating"><option value="0">不限星级</option>${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${Number(state.rating) === n ? 'selected' : ''}>${'★'.repeat(n)} 以上</option>`).join('')}</select></label>`;
+    const options = [[0, '不限星级'], 1, 2, 3, 4, 5].map(n => [n, n === 0 ? '不限星级' : `${'★'.repeat(n)} 以上`]);
+    return `<label class="filter-field">${head}${select(options, '不限星级')}</label>`;
   }
   if (key === 'field') {
     const options = filterFieldOptions();
-    return `<label class="filter-field">${head}<select data-filter-key="field"><option value="">${options.length ? '所有字段值' : '还没有自定义字段'}</option>${options.map(([value, text]) => `<option value="${esc(value)}" ${state.filterField === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+    return `<label class="filter-field">${head}${select(options, options.length ? '所有字段值' : '还没有自定义字段')}</label>`;
   }
-  const current = state.activeTags.size === 1 ? [...state.activeTags][0] : '';
   const tags = state.tags.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-  return `<label class="filter-field">${head}<select data-filter-key="tag"><option value="">${state.activeTags.size > 1 ? `已选 ${state.activeTags.size} 个` : '所有标签'}</option>${tags.map(t => `<option value="${esc(t.id)}" ${current === t.id ? 'selected' : ''}>${esc(t.group && t.group !== '未分组' ? `${t.group} / ${t.name}` : t.name)}</option>`).join('')}</select></label>`;
+  return `<label class="filter-field">${head}${select(tags.map(t => [t.id, t.group && t.group !== '未分组' ? `${t.group} / ${t.name}` : t.name]), state.activeTags.size > 1 ? `已选 ${state.activeTags.size} 个` : '所有标签')}</label>`;
 }
 
-function resetFilterKey(key) {
+function resetFilterKey(groupIndex) {
+  const dim = state.filterGroups[groupIndex];
+  if (!dim) return;
+  const index = slotIndexOf(groupIndex);
   state.page = 1;
   state.activeShortcut = '';
-  if (key === 'type') state.type = 'all';
-  else if (key === 'category') state.category = '';
-  else if (key === 'status') state.status = '';
-  else if (key === 'rights') state.rights = '';
-  else if (key === 'sort') state.sort = 'updated';
-  else if (key === 'rating') state.rating = 0;
-  else if (key === 'field') state.filterField = '';
-  else if (key === 'tag') state.activeTags = new Set();
+  setSlotValue(dim, index, dim === 'type' ? 'all' : dim === 'sort' ? 'updated' : '');
+  if (dim === 'tag' && index === 0) state.activeTags = new Set();
   renderLibrary();
 }
 
 function activeFilterChips() {
   const chips = [];
-  if (state.type !== 'all') chips.push(['type', `类型：${TYPES[state.type]?.short || state.type}`]);
-  if (state.category) chips.push(['category', `分类：${categoryPath(catOf(state.category))}`]);
-  if (state.status) chips.push(['status', `状态：${STATUS.find(x => x[0] === state.status)?.[1] || state.status}`]);
-  if (state.rights) chips.push(['rights', `版权：${RIGHTS.find(x => x[0] === state.rights)?.[1] || state.rights}`]);
-  if (state.rating) chips.push(['rating', `评分 ≥ ${state.rating}`]);
-  if (state.filterField) {
-    let name = '';
-    let value = '';
-    try { [name, value] = JSON.parse(state.filterField); } catch { [name, value] = state.filterField.split('\u0000'); }
-    chips.push(['field', value === '*' ? `字段：${name}` : `字段：${name} = ${value.length > 12 ? `${value.slice(0, 12)}…` : value}`]);
-  }
+  state.filterGroups.forEach((dim, groupIndex) => {
+    if (dim === 'tag' || dim === 'sort') return;
+    const value = slotValueAt(groupIndex);
+    if (value === '' || value === 'all' || value === null || value === undefined) return;
+    let label = '';
+    if (dim === 'type') label = `类型：${TYPES[value]?.short || value}`;
+    else if (dim === 'category') label = `分类：${categoryPath(catOf(value))}`;
+    else if (dim === 'status') label = `状态：${STATUS.find(x => x[0] === value)?.[1] || value}`;
+    else if (dim === 'rights') label = `版权：${RIGHTS.find(x => x[0] === value)?.[1] || value}`;
+    else if (dim === 'rating') label = `评分 ≥ ${value}`;
+    else if (dim === 'tag') label = `标签：${tagOf(value)?.name || value}`;
+    else if (dim === 'field') label = fieldValueLabel(value);
+    if (label) chips.push([String(groupIndex), label]);
+  });
   for (const id of state.activeTags) {
     const tag = tagOf(id);
     if (tag) chips.push([`tag:${id}`, `标签：${tag.name}`]);
@@ -654,7 +764,7 @@ function activeFilterChips() {
 function renderFilterGroups() {
   const grid = $('#filter-groups');
   if (!grid) return;
-  grid.innerHTML = state.filterGroups.map(filterGroupControl).join('');
+  grid.innerHTML = state.filterGroups.map((dim, groupIndex) => filterGroupControl(dim, groupIndex)).join('');
   const chips = $('#active-filter-chips');
   if (chips) {
     const html = activeFilterChips();
@@ -807,6 +917,11 @@ function openFilterGroupDialog() {
     if (event.target.closest('[data-save]')) {
       state.filterGroups = [...dialog.querySelectorAll('[data-group-key]')].map(sel => sel.value);
       await setMeta('filterGroups', state.filterGroups);
+      for (const key of Object.keys(state.extraSlots)) {
+        const [dim, idx] = key.split('#');
+        const count = state.filterGroups.filter(x => x === dim).length;
+        if (Number(idx) > count - 1) delete state.extraSlots[key];
+      }
       renderFilterGroups();
       toast('筛选组已保存');
       dialog.close();
@@ -926,9 +1041,16 @@ function addCustomFieldRow(name = '', value = '', type = 'text') {
   row.dataset.value = value;
   row.dataset.type = type;
   row.innerHTML = `<input class="cf-name" data-field-part="name" placeholder="字段名，例如 出版社" value="${esc(name)}" autocomplete="off" list="field-name-options">
-    <input class="cf-value" data-field-part="value" placeholder="值" value="${esc(value)}" autocomplete="off">
+    <input class="cf-value" data-field-part="value" placeholder="内容，例如 中华书局" value="${esc(value)}" autocomplete="off">
     <button type="button" class="cf-remove" data-remove-field aria-label="删除字段">×</button>`;
   box.appendChild(row);
+  syncCustomFieldsEmpty();
+}
+function syncCustomFieldsEmpty() {
+  const box = $('#custom-fields');
+  const empty = $('#custom-fields-empty');
+  if (!box || !empty) return;
+  empty.classList.toggle('hidden', box.querySelectorAll('[data-field-row]').length > 0);
 }
 function readCustomFields() {
   return [...$('#custom-fields')?.querySelectorAll('[data-field-row]') || []]
@@ -1192,6 +1314,7 @@ function openEditor(record = null) {
   // 自定义字段（KeePass 风格的具名值，永远可加）
   $('#custom-fields').innerHTML = '';
   for (const field of r.fields || []) addCustomFieldRow(field.name, field.value, field.type);
+  syncCustomFieldsEmpty();
   // 章节：重新打开时保持原来的章节结构
   state.chapters = (c.chapters || []).map(ch => ({ title: ch.title, text: ch.text }));
   state.chapterPick = new Set(state.chapters.map((_, i) => i));
@@ -1977,41 +2100,111 @@ function confirmDialog({ title, html, confirmText = '确认', danger = false }) 
   });
 }
 
+function importDiagLines(extra = {}) {
+  const lines = [
+    `米仓导入诊断`,
+    `时间：${new Date().toLocaleString('zh-CN')}`,
+    `程序版本：${APP_VERSION} · 数据格式 v${FORMAT_VERSION}`,
+    `浏览器：${navigator.userAgent}`,
+    `页面：${location.href}`,
+    `存储：${extra.quota ? `已用 ${formatSize(extra.usage || 0)} / 上限 ${formatSize(extra.quota)}` : '未知'}`,
+    `文件：${(extra.files || []).map(f => `${f.name}（${formatSize(f.size)}）`).join('、') || '无'}`,
+    `阶段：${extra.stage || '未知'}`,
+    `结果：${extra.ok ? '成功' : '失败'}`,
+  ];
+  if (extra.error) lines.push(`错误：${extra.error}`);
+  for (const step of extra.steps || []) lines.push(`- ${step}`);
+  return lines.join('\n');
+}
+
+function showImportReport(text, { ok = false } = {}) {
+  const box = $('#import-report');
+  if (!box) return;
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="report-head"><b>${ok ? '导入报告' : '导入没有成功，先看这里'}</b>
+      <span>
+        <button type="button" class="small-btn" id="copy-import-report">复制诊断</button>
+        <button type="button" class="small-btn" id="download-import-report">下载诊断 .txt</button>
+      </span></div>
+    <pre id="import-report-text"></pre>`;
+  $('#import-report-text').textContent = text;
+  $('#copy-import-report').onclick = async () => {
+    try { await navigator.clipboard.writeText(text); toast('诊断信息已复制'); }
+    catch { toast('复制不了，可以长按上面的文字手动复制', 4000, 'error'); }
+  };
+  $('#download-import-report').onclick = () => {
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `米仓导入诊断-${today()}.txt`);
+  };
+}
+
 async function handleImport(files) {
   const message = $('#import-message');
+  const steps = [];
+  const diag = { files: files.map(f => ({ name: f.name, size: f.size })), steps };
   message.className = 'inline-message';
   message.textContent = `正在读取 ${files.length} 个文件…`;
+  const note = text => { steps.push(text); message.textContent = text; };
   try {
+    // 让浏览器把这块空间当成「持久」的，安卓上能少被清理。
+    try { await navigator.storage?.persist?.(); } catch { /* 不支持就算了 */ }
+
+    const estimate = await storageEstimate();
+    diag.quota = estimate?.quota; diag.usage = estimate?.usage;
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+    if (estimate?.quota && estimate.quota - (estimate.usage || 0) < totalBytes * 1.05) {
+      throw Object.assign(new Error(`浏览器可用空间不够：这个包 ${formatSize(totalBytes)}，当前只剩 ${formatSize(Math.max(0, estimate.quota - (estimate.usage || 0)))}。请先清空回收站/删掉不用的视频，或勾选「只导入数据」。`), { stage: '准备' });
+    }
+
     const skipAssets = Boolean($('#import-skip-assets')?.checked);
+    const mode = $('#import-mode')?.value === 'restore' ? 'restore' : 'merge';
+    diag.stage = '读取与校验';
     const prepared = await prepareImport(files, {
       verify: true,
       skipAssets,
-      onProgress: p => { message.textContent = `${p.phase || '校验中'}${p.total ? ` · ${p.done}/${p.total}` : ''}`; },
+      mode,
+      onProgress: p => {
+        const text = `${p.phase || '校验中'}${p.total ? ` · ${p.done}/${p.total}` : ''}`;
+        message.textContent = text;
+        if (steps[steps.length - 1] !== text) steps.push(text);
+      },
     });
+
     const counts = prepared.report.counts;
+    const added = prepared.report.skipped || 0;
+    const updated = prepared.report.updated || 0;
     const notes = [...(prepared.report.notes || []), ...(prepared.report.conflicts || [])];
     const ok = await confirmDialog({
-      title: '确认导入',
-      html: `<p>收藏 ${counts.records} 条 · 附件 ${counts.assets} 个 · 分类 ${counts.categories} 个 · 标签 ${counts.tags} 个${prepared.report.skipped ? ` · 跳过重复 ${prepared.report.skipped} 项` : ''}</p>
+      title: mode === 'restore' ? '确认恢复（覆盖同 ID）' : '确认导入',
+      html: `<p>将写入 ${counts.records} 条记录、${counts.assets} 个附件、${counts.categories} 个分类、${counts.tags} 个标签。</p>
+        ${updated ? `<p class="hint">其中 ${updated} 项会覆盖本地同 ID 的旧数据（恢复模式）。</p>` : ''}
+        ${added ? `<p class="hint">${added} 项和本地完全一样，会自动跳过。</p>` : ''}
         ${notes.length ? `<p class="hint">${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条提示` : ''}</p>` : ''}
-        <p class="hint">导入会合并到当前资料库，不会覆盖已有记录；ID 冲突会另存为新记录。</p>`,
+        <p class="hint">${mode === 'restore' ? '恢复模式会替换同 ID 的记录和附件，适合「把这台设备还原成备份时的样子」。' : '合并模式不会覆盖已有记录，ID 冲突会另存为新记录。'}</p>`,
       confirmText: '开始导入',
     });
     if (!ok) {
-      message.textContent = '已取消导入。';
+      note('已取消导入。');
       return;
     }
-    message.textContent = '正在写入…';
+    diag.stage = '写入本地数据库';
+    note('正在写入…');
     await commitPreparedImport(prepared);
     await refresh();
-    message.className = 'inline-message';
-    message.innerHTML = `<b>导入完成：${counts.records} 条记录、${counts.assets} 个附件。</b>${notes.length ? `<br><small>${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条` : ''}</small>` : ''}`;
+    message.className = 'inline-message ok';
+    message.innerHTML = `<b>导入完成：${counts.records} 条记录、${counts.assets} 个附件。</b>${updated ? `<br><small>覆盖 ${updated} 项。</small>` : ''}${notes.length ? `<br><small>${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条` : ''}</small>` : ''}`;
+    showImportReport(importDiagLines({ ...diag, ok: true }), { ok: true });
     toast('导入完成');
   } catch (error) {
     console.error(error);
+    const stage = error?.stage || diag.stage || '读取';
+    diag.stage = stage;
+    diag.error = `${error?.name ? `${error.name}: ` : ''}${error?.message || error}`;
     message.className = 'inline-message error';
-    message.textContent = `导入失败：${error.message}${/quota|storage|空间/i.test(error.message) ? '（浏览器存储空间不足：先删掉一些大附件，或勾选「只导入数据，不导入图片视频」再试）' : ''}`;
-    toast(`导入失败：${error.message}`, 5000, 'error');
+    const quota = error?.quota || /quota|storage|空间/i.test(diag.error);
+    message.textContent = `导入失败（${stage}）：${error?.message || error}`;
+    if (quota) message.textContent += ' —— 先清空回收站、删掉不用的视频，或勾选「只导入数据」再试。';
+    showImportReport(importDiagLines({ ...diag, ok: false }));
+    toast(`导入失败：${stage}`, 5000, 'error');
   } finally {
     $('#import-file').value = '';
   }
@@ -2141,18 +2334,11 @@ function bindEvents() {
   $('#filter-groups').addEventListener('change', event => {
     const select = event.target.closest('[data-filter-key]');
     if (!select) return;
-    const key = select.dataset.filterKey;
+    const groupIndex = Number(select.dataset.filterSlot || 0);
     const value = select.value;
     state.page = 1;
     state.activeShortcut = '';
-    if (key === 'type') state.type = value || 'all';
-    else if (key === 'category') state.category = value;
-    else if (key === 'status') state.status = value;
-    else if (key === 'rights') state.rights = value;
-    else if (key === 'sort') state.sort = value;
-    else if (key === 'rating') state.rating = Number(value) || 0;
-    else if (key === 'field') state.filterField = value;
-    else if (key === 'tag') state.activeTags = value ? new Set([value]) : new Set();
+    setSlotValueAt(groupIndex, value);
     renderLibrary();
   });
   $('#filter-groups').addEventListener('click', event => {
@@ -2160,9 +2346,10 @@ function bindEvents() {
     if (!btn) return;
     event.preventDefault();
     event.stopPropagation();
-    const key = btn.dataset.resetFilter;
-    resetFilterKey(key);
-    toast(`已重置「${FILTER_DIMENSIONS[key]?.label || key}」`);
+    const groupIndex = Number(btn.dataset.resetFilter);
+    const label = FILTER_DIMENSIONS[state.filterGroups[groupIndex]]?.label || '';
+    resetFilterKey(groupIndex);
+    toast(`已重置「${label}」`);
   });
   $('#active-filter-chips')?.addEventListener('click', event => {
     const chip = event.target.closest('[data-chip-filter]');
@@ -2173,7 +2360,7 @@ function bindEvents() {
       renderLibrary();
       return;
     }
-    resetFilterKey(key);
+    resetFilterKey(Number(key));
   });
   $('#edit-filter-groups').onclick = openFilterGroupDialog;
   $('#save-filter-shortcut').onclick = async () => {
@@ -2181,8 +2368,13 @@ function bindEvents() {
     if (state.type !== 'all') filter.type = state.type;
     if (state.status) filter.status = state.status;
     if (state.rights) filter.rights = state.rights;
+    if (state.rating) filter.rating = state.rating;
+    if (state.filterField) filter.field = state.filterField;
     if (state.category) filter.categoryId = state.category;
     if (state.sort !== 'updated') filter.sort = state.sort;
+    filter.slots = Object.entries(state.extraSlots)
+      .filter(([, value]) => value !== '' && value !== 'all')
+      .map(([key, value]) => ({ dim: key.split('#')[0], value }));
     if (!Object.keys(filter).length) { toast('当前没有可保存的筛选条件'); return; }
     const label = state.category ? categoryPath(catOf(state.category)) : [filter.type && TYPES[filter.type]?.short, filter.status && STATUS.find(x => x[0] === filter.status)?.[1]].filter(Boolean).join(' · ') || '自定义筛选';
     state.shortcuts.push({ id: uid(), label, icon: '◆', kind: 'filter', filter });
@@ -2191,7 +2383,7 @@ function bindEvents() {
   };
   $('#reset-filters').onclick = () => {
     state.category = ''; state.status = ''; state.rights = ''; state.type = 'all'; state.sort = 'updated';
-    state.rating = 0; state.filterField = '';
+    state.rating = 0; state.filterField = ''; state.extraSlots = {};
     state.activeTags = new Set(); state.search = ''; state.page = 1; state.activeShortcut = '';
     $('#search').value = ''; $('#clear-search').hidden = true;
     syncFilterInputs();
@@ -2300,7 +2492,7 @@ function bindEvents() {
   });
   $('#custom-fields').addEventListener('click', event => {
     const del = event.target.closest('[data-remove-field]');
-    if (del) del.closest('[data-field-row]').remove();
+    if (del) { del.closest('[data-field-row]').remove(); syncCustomFieldsEmpty(); }
   });
   $('#import-text').onclick = () => $('#text-file').click();
   $('#text-file').onchange = event => {
@@ -2553,11 +2745,49 @@ function bindEvents() {
     handleImport(files);
     event.target.value = '';
   };
-  $('#check-assets').onclick = async () => {
-    const result = await checkIntegrity();
-    $('#integrity-result').textContent = result.missing.length
-      ? `发现 ${result.missing.length} 个缺失附件引用：${result.missing.slice(0, 5).map(m => m.record).join('、')}`
-      : `检查完成：${result.records} 条记录、${result.assets} 个附件，没有缺失。`;
+  $('#check-assets').onclick = async event => {
+    const btn = event.currentTarget;
+    const box = $('#integrity-result');
+    btn.disabled = true;
+    btn.textContent = '检查中…';
+    box.innerHTML = '<p class="hint">正在核对记录、附件和分类关系…</p>';
+    let report = null;
+    try {
+      report = await checkIntegrity();
+      state.integrityReport = report;
+      renderIntegrity(report);
+      $('#repair-assets').disabled = report.problems === 0;
+    } catch (error) {
+      box.innerHTML = `<p class="hint">检查失败：${esc(error.message)}</p>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = report ? '重新检查' : '开始检查';
+    }
+  };
+  $('#repair-assets').onclick = async () => {
+    const report = state.integrityReport;
+    if (!report) return;
+    const ok = await confirmDialog({
+      title: '修复资料关系',
+      html: `<p>会做三件事：把指向不存在文件的记录清理干净、把父级丢失的分类改成一级分类、删掉没有任何记录引用的附件。</p>
+        <p class="hint">不会删除任何有记录在用的文件，也不会去猜缺失文件的内容。</p>`,
+      confirmText: '开始修复',
+    });
+    if (!ok) return;
+    $('#repair-assets').disabled = true;
+    $('#integrity-result').innerHTML = '<p class="hint">正在修复…</p>';
+    try {
+      const done = await repairIntegrity(report);
+      await refresh();
+      const again = await checkIntegrity();
+      state.integrityReport = again;
+      renderIntegrity(again, done);
+      $('#repair-assets').disabled = again.problems === 0;
+      toast('修复完成');
+    } catch (error) {
+      $('#integrity-result').innerHTML = `<p class="hint">修复失败：${esc(error.message)}</p>`;
+      $('#repair-assets').disabled = false;
+    }
   };
   $('#open-trash').onclick = openTrash;
   $('#simple-content').addEventListener('click', async event => {
@@ -2665,6 +2895,30 @@ function bindEvents() {
     downloadBlob(new Blob([allDocsMarkdown()], { type: 'text/markdown;charset=utf-8' }), '米仓-全部说明.md');
     toast('说明已下载');
   };
+  // 背景与卡片
+  $('#wallpaper-source').onchange = () => saveAppearance({ source: $('#wallpaper-source').value });
+  $('#wallpaper-color').oninput = () => saveAppearance({ color: $('#wallpaper-color').value });
+  $('#card-strength').oninput = () => saveAppearance({ alpha: Number($('#card-strength').value) / 100 });
+  $('#wallpaper-presets').addEventListener('click', event => {
+    const btn = event.target.closest('[data-preset]');
+    if (btn) saveAppearance({ preset: btn.dataset.preset, source: 'preset' });
+  });
+  $('#pick-wallpaper').onclick = () => $('#wallpaper-file').click();
+  $('#wallpaper-file').onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const image = await makeWallpaperDataUrl(file);
+      await saveAppearance({ image, source: 'custom' });
+      toast('壁纸已更新（不进备份，只存在这台设备）');
+    } catch { toast('这张图片读不了，换一张试试', 4000, 'error'); }
+  };
+  $('#clear-wallpaper').onclick = () => saveAppearance({ image: '', source: 'none' });
+  $('#reset-appearance').onclick = () => { saveAppearance(appearanceDefaults()); toast('已恢复默认背景'); };
+  $('#open-field-help').onclick = openFieldHelp;
+  $('#open-field-help-editor').onclick = openFieldHelp;
+
   $('#check-update').onclick = async () => {
     if (!swRegistration) { toast('当前浏览器不支持离线更新'); return; }
     try {
@@ -2820,6 +3074,9 @@ async function boot() {
   const savedFieldNames = await getMeta('fieldNames');
   if (Array.isArray(savedFieldNames) && !state.fieldNames.length) state.fieldNames = savedFieldNames.map(String).filter(Boolean);
   renderFieldNames();
+  const savedAppearance = await getMeta('appearance');
+  if (savedAppearance && typeof savedAppearance === 'object') state.appearance = savedAppearance;
+  applyAppearance();
   const savedLayout = await getMeta('editorHidden');
   if (Array.isArray(savedLayout)) state.editorHidden = new Set(savedLayout);
   renderLayoutSummary();
@@ -2827,10 +3084,98 @@ async function boot() {
   await setMeta('lastOpenedAt', now());
   registerServiceWorker();
   $('#app-version-line').textContent = `版本 ${APP_VERSION} · 数据格式 v${FORMAT_VERSION} · 离线可用`;
+  const cacheLine = $('#cache-line');
+  if (cacheLine) {
+    const cacheName = await caches.keys().then(keys => keys.filter(k => k.startsWith('shicang-static')).sort().pop()).catch(() => null);
+    cacheLine.textContent = `代码缓存：${cacheName || '未注册'} · 程序 ${APP_VERSION}`;
+  }
   navigator.storage?.persist?.().catch(() => {});
   const hash = location.hash.replace('#', '');
   if (['library', 'manage', 'data', 'settings'].includes(hash)) switchView(hash);
   else switchView('library');
+}
+
+/* ---------- 背景与卡片 ---------- */
+// 壁纸只负责页面最底层；卡片、面板、列表各自有独立底色，所以壁纸再花也不会影响读字。
+// 壁纸存在 meta 里（最多一张压缩后的 JPEG），不进备份包，也不占附件配额。
+const WALLPAPER_PRESETS = [
+  ['warm', '暖砂', 'linear-gradient(160deg,#f7e2ce,#efc3a8 45%,#d99a7e)'],
+  ['mint', '薄荷', 'linear-gradient(160deg,#dcecdf,#bcd9c8 50%,#8fbfaa)'],
+  ['dusk', '暮蓝', 'linear-gradient(160deg,#dfe4f2,#bfc9e3 50%,#8f9dc4)'],
+  ['ink', '墨灰', 'linear-gradient(160deg,#e8e6e1,#cfcbc3 50%,#a9a49b)'],
+  ['rose', '藕粉', 'linear-gradient(160deg,#f6e3e6,#e9c8cf 50%,#cf9faa)'],
+];
+function appearanceDefaults() { return { source: 'none', color: '#eef2f6', preset: 'warm', image: '', alpha: 0.92 }; }
+function applyAppearance() {
+  const a = { ...appearanceDefaults(), ...(state.appearance || {}) };
+  const root = document.documentElement;
+  root.style.setProperty('--card-alpha', String(Math.min(1, Math.max(0.65, a.alpha || 0.92))));
+  let image = 'none';
+  if (a.source === 'color') image = a.color || '#eef2f6';
+  else if (a.source === 'preset') image = (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2];
+  else if (a.source === 'custom' && a.image) image = `url("${a.image}")`;
+  root.style.setProperty('--wallpaper-image', image);
+  document.body.classList.toggle('has-wallpaper', image !== 'none');
+  renderAppearanceControls();
+}
+function renderAppearanceControls() {
+  const a = { ...appearanceDefaults(), ...(state.appearance || {}) };
+  const source = $('#wallpaper-source');
+  if (!source) return;
+  source.value = a.source;
+  $('#wallpaper-color-row').hidden = a.source !== 'color';
+  $('#wallpaper-preset-row').hidden = a.source !== 'preset';
+  $('#wallpaper-custom-row').hidden = a.source !== 'custom';
+  $('#wallpaper-color').value = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#eef2f6';
+  $('#card-strength').value = String(Math.round((a.alpha || 0.92) * 100));
+  const presets = $('#wallpaper-presets');
+  presets.innerHTML = WALLPAPER_PRESETS.map(([id, name, css]) => `<button type="button" class="preset-chip ${a.preset === id ? 'on' : ''}" data-preset="${id}" style="background:${css}"><span>${name}</span></button>`).join('');
+  $('#wallpaper-note').textContent = a.image ? `已选图片（约 ${formatSize(Math.round(a.image.length * 0.75))}）` : '建议选横向、1600px 以内的图片，会自动压缩。';
+  const preview = $('#wallpaper-preview');
+  preview.style.background = a.source === 'none' ? 'var(--paper-2)' : (a.source === 'custom' && a.image ? `url("${a.image}") center/cover` : (a.source === 'color' ? a.color : (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2]));
+}
+async function saveAppearance(patch = {}) {
+  state.appearance = { ...appearanceDefaults(), ...(state.appearance || {}), ...patch };
+  applyAppearance();
+  await setMeta('appearance', state.appearance);
+}
+async function makeWallpaperDataUrl(file) {
+  const bitmap = await createImageBitmap(file);
+  const max = 1600;
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  let url = canvas.toDataURL('image/jpeg', 0.82);
+  if (url.length > 1200000) url = canvas.toDataURL('image/jpeg', 0.62);
+  return url;
+}
+function openFieldHelp() {
+  openHelp('fields');
+}
+
+function renderIntegrity(report, repaired = null) {
+  const box = $('#integrity-result');
+  const rows = [];
+  const line = (label, value, hint = '') => rows.push(`<li><b>${label}</b><span>${value}</span>${hint ? `<small>${esc(hint)}</small>` : ''}</li>`);
+  line('记录 / 附件', `${report.live} 条在使用 · 回收站 ${report.trash} 条 · 附件 ${report.assets} 个`);
+  line('占用', `图片 ${formatSize(report.typeBytes.image)} · 视频 ${formatSize(report.typeBytes.video)} · 其它 ${formatSize(report.typeBytes.other)} · 回收站 ${formatSize(report.typeBytes.trash)}`);
+  if (report.missing.length) line('缺失附件引用', `${report.missing.length} 处`, report.missing.slice(0, 3).map(m => m.record).join('、'));
+  if (report.noBlob.length) line('附件元数据在、文件丢了', `${report.noBlob.length} 个`, report.noBlob.slice(0, 3).map(m => m.name).join('、'));
+  if (report.badCategory.length) line('指向不存在分类', `${report.badCategory.length} 条`, report.badCategory.slice(0, 3).map(m => m.record).join('、'));
+  if (report.badTags.length) line('指向不存在标签', `${report.badTags.length} 条`, report.badTags.slice(0, 3).map(m => m.record).join('、'));
+  if (report.orphanAssets.length) line('没人引用的附件', `${report.orphanAssets.length} 个`);
+  if (report.orphanCats.length) line('父级丢失的分类', `${report.orphanCats.length} 个`);
+  if (report.orphanBlobs.length || report.orphanThumbs.length) line('孤立文件碎片', `${report.orphanBlobs.length + report.orphanThumbs.length} 个`);
+  const head = report.ok
+    ? `<p class="integrity-ok">检查完成，没有发现问题。</p>`
+    : `<p class="integrity-bad">发现 ${report.problems} 处问题。缺失的文件补不回来，但悬空引用和多余碎片可以修。</p>`;
+  const fixed = repaired
+    ? `<p class="hint">本次修复：记录 ${repaired.records} 条、分类 ${repaired.categories} 个、附件 ${repaired.assets} 个、碎片 ${repaired.blobs} 个。</p>`
+    : '';
+  box.innerHTML = `${head}${fixed}<ul class="integrity-list">${rows.join('')}</ul>`;
 }
 
 function fillStaticOptions() {
