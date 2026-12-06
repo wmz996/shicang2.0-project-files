@@ -9,14 +9,15 @@
 - 记录经源码核对的 0.2.0 基线审计：`docs/0.2.0-BASELINE-AUDIT.md`。
 - 建立 GitHub Actions 自动检查和可部署测试包 artifact。
 - 分类逻辑支持任意深度：完整路径、所有后代筛选、递归目录显示、任意层级添加子分类、调整上级、循环移动保护、删除节点时提升直接子分类。
+- 复核发现上一轮分类辅助函数未接入实际界面，已修复 `app.js` 的分类路径与筛选入口，改为调用递归辅助函数；该问题此前未被测试覆盖。
 - 新增分类路径、后代集合、移动合法性单元测试。
 
 ## 自动检查结果
 
-- GitHub Actions run：`47647137027`，结论 success。
+- GitHub Actions run：`47648822936`，结论 success（包含核心测试、JS 语法检查、测试包构建）。
 - 核心单元测试通过。
 - JavaScript 语法检查通过。
-- 测试包 artifact：`shicang-v030-test-build`，已生成。
+- 测试包 artifact：`shicang-v030-test-build`，已生成（artifact ID `15986963006`）。
 - 该结果只代表当前自动化测试通过，不代表 Android 实机测试通过。
 
 ## 尚未验证 / 尚未完成
