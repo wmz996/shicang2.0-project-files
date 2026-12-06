@@ -42,3 +42,33 @@ test('a staging write with an unknown store is rejected before creating a datase
   await assert.rejects(()=>db.createStagingDatabase({records:[],unknown:[]}),/未知数据表/);
   assert.equal(db.getActiveDatabaseName(),'micang_library');
 });
+
+
+test('invalid staged restore is rejected before a temporary database is created', async()=>{
+  await db.initDB();
+  const baseline=(await db.getAll('records')).map(x=>x.id);
+  await db.put('records',{id:'safe-record',title:'当前数据'});
+  const before=db.getActiveDatabaseName();
+  await assert.rejects(()=>db.createStagingDatabase({
+    records:[{id:'broken-record',title:'引用缺失附件',assetIds:['not-present']}],
+    assets:[],categories:[],tags:[]
+  }),/不存在的附件/);
+  assert.equal(db.getActiveDatabaseName(),before);
+  assert.deepEqual((await db.getAll('records')).map(x=>x.id).sort(),[...baseline,'safe-record'].sort());
+});
+
+
+test('record and attachments commit atomically; a failed record cannot leave orphan blobs', async()=>{
+  await db.initDB();
+  await assert.rejects(()=>db.putRecordWithAssets(
+    {title:'missing key path'},
+    [{id:'orphan-candidate',name:'large-video.mp4',blob:new Blob(['video'])}]
+  ));
+  assert.equal(await db.get('assets','orphan-candidate'),undefined);
+  await db.putRecordWithAssets(
+    {id:'atomic-record',title:'saved',assetIds:['atomic-asset']},
+    [{id:'atomic-asset',name:'sample.jpg',blob:new Blob(['image'])}]
+  );
+  assert.equal((await db.get('records','atomic-record')).assetIds[0],'atomic-asset');
+  assert.equal((await db.get('assets','atomic-asset')).blob.size,5);
+});
