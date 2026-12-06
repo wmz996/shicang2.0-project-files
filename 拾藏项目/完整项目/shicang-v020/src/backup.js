@@ -29,7 +29,7 @@ function jsonBytes(value){return enc.encode(JSON.stringify(value,null,2));}
 
 export async function exportBackup(onProgress=()=>{}){
   const [records,categories,tags,assets]=await Promise.all([getAll('records'),getAll('categories'),getAll('tags'),getAll('assets')]);
-  const liveRecords=records;const assetIds=new Set(liveRecords.flatMap(r=>[...(r.assetIds||[]),r.coverAssetId].filter(Boolean)));for(const a of assets)if(assetIds.has(a.id)&&a.thumbnailAssetId)assetIds.add(a.thumbnailAssetId);const selected=assets.filter(a=>assetIds.has(a.id));const files=[];const assetMeta=[];const checksums={};let total=0;
+  const liveRecords=records;const assetIds=new Set(liveRecords.flatMap(r=>[...(r.assetIds||[]),r.coverAssetId].filter(Boolean)));for(const a of assets)if(assetIds.has(a.id)&&a.thumbnailAssetId)assetIds.add(a.thumbnailAssetId);const selected=assets.filter(a=>assetIds.has(a.id));const selectedBytes=selected.reduce((sum,a)=>sum+(a.size||a.blob?.size||0)+(a.thumbnailBlob?.size||0),0);if(selectedBytes>100*1024*1024)throw new Error('当前旧版备份引擎仍会将文件读入内存。为避免大文件造成浏览器崩溃，暂时限制在 100MB 以内；ZIP64 流式备份引擎完成后再开放大文件备份。');const files=[];const assetMeta=[];const checksums={};let total=0;
   for(let i=0;i<selected.length;i++){const a=selected[i];if(!a.blob)throw new Error(`附件 ${a.name} 缺少原始文件，无法完整导出`);const bytes=new Uint8Array(await a.blob.arrayBuffer());const path=`assets/${a.id}.${ext(a.name,a.mime)}`;const hash=await sha256(bytes);files.push({name:path,bytes});const meta={id:a.id,name:a.name,mime:a.mime,size:bytes.length,sha256:hash,createdAt:a.createdAt,thumbnailAssetId:a.thumbnailAssetId||null};if(a.thumbnailBlob){const thumbPath=`assets/${a.id}.thumbnail.jpg`;const thumbBytes=new Uint8Array(await a.thumbnailBlob.arrayBuffer());const thumbHash=await sha256(thumbBytes);files.push({name:thumbPath,bytes:thumbBytes});checksums[thumbPath]=thumbHash;meta.thumbnailPath=thumbPath;meta.thumbnailSha256=thumbHash;total+=thumbBytes.length;}assetMeta.push(meta);checksums[path]=hash;total+=bytes.length;onProgress({phase:'assets',done:i+1,total:selected.length});}
   const recordsOut=liveRecords.map(r=>({...r}));
   const manifest={format:'shicang-backup',formatVersion:FORMAT_VERSION,appVersion:APP_VERSION,createdAt:now(),counts:{records:recordsOut.length,assets:assetMeta.length,categories:categories.length,tags:tags.length},assetBytes:total};
@@ -54,6 +54,7 @@ function legacyConvert(oldItems,files){
 export async function prepareImport(file){
   const name=file.name.toLowerCase();let bundle;let report={legacy:false,notes:[],conflicts:[]};
   if(name.endsWith('.zip')){
+    if(file.size>100*1024*1024)throw new Error('当前兼容导入器会将 ZIP 读入内存，暂时只接受 100MB 以内的旧版 ZIP。大文件分卷导入将在 ZIP64 恢复引擎中提供。');
     const files=await unzip(await file.arrayBuffer());
     if(files.has('manifest.json')&&files.has('records.json')){
       const manifest=JSON.parse(dec.decode(files.get('manifest.json')));if(manifest.format!=='shicang-backup')throw new Error('这不是拾藏备份包');if(Number(manifest.formatVersion)>FORMAT_VERSION)throw new Error('备份版本高于当前程序，请升级程序后再导入');
