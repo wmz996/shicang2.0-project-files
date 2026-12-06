@@ -1,3 +1,4 @@
+import { validateBackupBundle } from './services/backup-validation.js';
 const DEFAULT_DB_NAME = 'micang_library';
 const DB_VERSION = 3;
 const ACTIVE_DB_KEY = 'micang-active-database';
@@ -80,6 +81,7 @@ export async function getMeta(key,fallback=null) { const row=await get('meta',ke
 
 /** Import a complete dataset into a separate database. The active database is untouched. */
 export async function createStagingDatabase(bundle,onProgress=()=>{}) {
+  validateBackupBundle(bundle, { requireAssetBlobs: true });
   const allowed=['records','assets','categories','tags','fieldDefinitions','savedViews','meta','syncMeta'];
   for(const key of Object.keys(bundle))if(!allowed.includes(key))throw new Error(`导入包包含未知数据表：${key}`);
   const name=`micang_import_${crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}`;
