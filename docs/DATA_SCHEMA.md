@@ -9,9 +9,17 @@
 | `records` | `id` | 收藏记录（不含任何二进制） |
 | `assets` | `id` | 附件元数据 |
 | `blobs` | 无（外部键） | 附件二进制；键 `asset.id`，缩略图键 `thumb:asset.id` |
-| `categories` | `id` | 分类，最多两级 |
-| `tags` | `id` | 标签，可分组 |
+| `categories` | `id` | 分类，任意层级（`parentId` 自引用） |
+| `tags` | `id` | 标签，`group` 存「A / B / C」多级路径 |
 | `meta` | `key` | 设置、快捷入口、上次备份信息等 |
+
+## 4.2 增量
+
+- `records[].fields`：`[{ name, value, type }]`，自定义字段（KeePass 风格的任意名值对），`type` 目前固定 `text`。
+- `records[].content.chapters`：`[{ title, text }]`，电子书 / 长文按章保存；`content.textContent` 仍是全书纯文本，便于搜索。
+- `assets[].duration`：视频时长（秒，可能为 null）；`assets[].size` 为字节数，列表卡片据此显示体积。
+- `meta` 新增：`filterGroups`（六个筛选维度 key）、`editorHidden`（被隐藏的编辑块 key 数组）。
+- 备份 `manifest.formatVersion` 升到 4，并在第一包里多一份 `records.csv`。导入仍接受 v3 与 0.2.0 旧包。
 
 ## 记录（records）
 

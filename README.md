@@ -1,4 +1,4 @@
-# 米仓 4.1.0
+# 米仓 4.2.0
 
 本地优先的个人收藏与数字资料库。图片组、视频、网址、文本都能收进来，数据存在浏览器自己的 IndexedDB 里，不依赖服务器，也不需要登录。
 
@@ -9,7 +9,7 @@
 
 ## 快速开始
 
-**只想用，不看代码**：直接打开 https://wmz996.github.io/shicang2.0-project-files/ ，或下载 [shicang-4.1.0.zip](https://github.com/wmz996/shicang2.0-project-files/releases/download/v4.1.0/shicang-4.1.0.zip) 后把 zip 拖到 [app.netlify.com/drop](https://app.netlify.com/drop)。zip 里 `index.html` 在最外层，不需要再翻文件夹。
+**只想用，不看代码**：直接打开 https://wmz996.github.io/shicang2.0-project-files/ ，或下载 [shicang-4.2.0.zip](https://github.com/wmz996/shicang2.0-project-files/releases/download/v4.2.0/shicang-4.2.0.zip) 后把 zip 拖到 [app.netlify.com/drop](https://app.netlify.com/drop)。zip 里 `index.html` 在最外层，不需要再翻文件夹。
 
 **想在本地跑**：
 

@@ -1,6 +1,6 @@
 // 米仓 4.0 · 数据模型与通用工具
-export const APP_VERSION = '4.1.0';
-export const FORMAT_VERSION = 3;
+export const APP_VERSION = '4.2.0';
+export const FORMAT_VERSION = 4;
 export const DB_NAME = 'shicang_library';
 
 export const TYPES = {
@@ -65,8 +65,9 @@ export function newRecord(type = 'image') {
     content: {
       series: '', foundAt: today(), status: 'triage', rating: 0,
       localPath: '', rights: 'unmarked', imageCount: null, videoCount: null,
-      quantityNote: '', subjects: [], textContent: '',
+      quantityNote: '', subjects: [], textContent: '', chapters: [],
     },
+    fields: [],
     createdAt: t, updatedAt: t, deletedAt: null, schemaVersion: FORMAT_VERSION,
   };
 }
@@ -98,7 +99,12 @@ export function normalizeRecord(raw = {}) {
   c.imageCount = Number.isFinite(Number(c.imageCount)) && c.imageCount !== '' && c.imageCount !== null ? Math.max(0, Math.round(Number(c.imageCount))) : null;
   c.videoCount = Number.isFinite(Number(c.videoCount)) && c.videoCount !== '' && c.videoCount !== null ? Math.max(0, Math.round(Number(c.videoCount))) : null;
   c.subjects = (Array.isArray(c.subjects) ? c.subjects : normalizeTagList(c.subjects)).map(x => cleanText(x, 80)).filter(Boolean);
-  c.textContent = cleanText(c.textContent, 200000);
+  c.textContent = cleanText(c.textContent, 400000);
+  c.chapters = (Array.isArray(c.chapters) ? c.chapters : []).map(ch => ({
+    title: cleanText(ch?.title, 120) || '未命名章节',
+    text: cleanText(ch?.text, 400000),
+  })).filter(ch => ch.text).slice(0, 400);
+  r.fields = normalizeFields(r.fields);
   r.createdAt = r.createdAt || base.createdAt;
   r.updatedAt = r.updatedAt || r.createdAt;
   r.deletedAt = r.deletedAt || null;
@@ -121,7 +127,7 @@ export function normalizeTag(raw = {}) {
   return {
     id: cleanText(raw.id, 128) || uid(),
     name: cleanText(raw.name, 80) || '未命名标签',
-    group: cleanText(raw.group, 80) || '未分组',
+    group: cleanGroupPath(raw.group) || '未分组',
     createdAt: raw.createdAt || now(),
     updatedAt: raw.updatedAt || now(),
   };
@@ -136,6 +142,7 @@ export function normalizeAsset(raw = {}) {
     sha256: typeof raw.sha256 === 'string' ? raw.sha256 : null,
     width: Number(raw.width) || null,
     height: Number(raw.height) || null,
+    duration: Number(raw.duration) || null,
     hasThumb: Boolean(raw.hasThumb),
     createdAt: raw.createdAt || now(),
   };
@@ -169,3 +176,27 @@ export const extOf = (name, mime) => {
     'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-matroska': 'mkv',
   })[mime] || 'bin';
 };
+
+
+/** 分组路径统一成 A / B / C 的形式，最多 4 层，避免标签面板失控。 */
+export function cleanGroupPath(value) {
+  const parts = String(value ?? '').split(/[\/＞>›]+/).map(x => cleanText(x, 40)).filter(Boolean);
+  return parts.slice(0, 4).join(' / ');
+}
+export const groupDepth = group => String(group || '未分组').split(' / ').length;
+
+/** 自定义字段（KeePass 风格的具名值）。永远保留，不随界面模板变化。 */
+export function normalizeFields(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    const name = cleanText(raw?.name, 60);
+    if (!name) continue;
+    out.push({
+      name,
+      value: cleanText(raw?.value, 4000),
+      type: ['text', 'number', 'date', 'url'].includes(raw?.type) ? raw.type : 'text',
+    });
+  }
+  return out.slice(0, 60);
+}
