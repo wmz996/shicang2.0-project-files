@@ -42,3 +42,17 @@ test('OPFS split restore rejects a volume whose bytes do not match sidecar SHA-2
   const manifest=namedBlob('backup.manifest.json',[JSON.stringify(sidecar)],'application/json');
   await assert.rejects(()=>prepareBackupVolumes([wrong,manifest]),/分卷校验失败/);
 });
+
+test('OPFS restore rejects missing volumes and unexpected extra files before archive parsing',async()=>{
+  const bytes=new Uint8Array([9,8,7,6]),hash=new Sha256().update(bytes).digest();
+  const sidecar={format:'micang-backup-volumes',formatVersion:1,backupId:'incomplete',archiveFormat:'micang-backup',archiveVersion:3,totalVolumes:2,volumes:[
+    {sequence:1,fileName:'backup.part001.zip',size:4,sha256:hash},
+    {sequence:2,fileName:'backup.part002.zip',size:4,sha256:hash}
+  ]};
+  const manifest=namedBlob('backup.manifest.json',[JSON.stringify(sidecar)],'application/json');
+  const first=namedBlob('backup.part001.zip',[bytes]);
+  await assert.rejects(()=>prepareBackupVolumes([first,manifest]),/缺少备份分卷/);
+  const second=namedBlob('backup.part002.zip',[bytes]);
+  const extra=namedBlob('unlisted.part999.zip',[bytes]);
+  await assert.rejects(()=>prepareBackupVolumes([first,second,extra,manifest]),/额外文件/);
+});
