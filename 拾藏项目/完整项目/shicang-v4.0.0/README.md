@@ -40,13 +40,14 @@ manifest.webmanifest  可安装 PWA 清单
 sw.js                 Service Worker（网络优先导航 + 后台更新静态资源）
 src/
   model.js            常量、默认值、数据规范化
+  platform.js         平台适配层（保存/分享/文件），移植原生时只改这里
   db.js               IndexedDB 访问层（v3，元数据/二进制分离）
   zip.js              流式 ZIP 读写与增量 SHA-256
   backup.js           导出、分卷、导入、校验、合并
   docs.js             说明中心文案
   app.js              界面与业务逻辑
 tests/                Node 原生测试（ZIP、SHA-256、模型）
-docs/                 架构、数据结构、备份格式、开发与测试说明
+docs/                 使用说明、架构、数据结构、备份格式、扩展接口、开发与测试
 ```
 
 ## 数据在哪里

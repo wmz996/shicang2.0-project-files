@@ -14,6 +14,9 @@ import {
 } from './backup.js';
 import { DOC_SECTIONS, docAsMarkdown, allDocsMarkdown } from './docs.js';
 import { sha256 } from './zip.js';
+import {
+  downloadBlob, saveBlob, canShareFiles, shareFiles,
+} from './platform.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -111,44 +114,6 @@ function hydrateCovers(root = document) {
     const url = await assetUrl(img.dataset.fullImage, true);
     if (url && img.isConnected) img.src = url;
   });
-}
-
-function downloadBlob(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-async function saveWithPicker(blob, name) {
-  if (!window.showSaveFilePicker) return false;
-  try {
-    const handle = await window.showSaveFilePicker({
-      suggestedName: name,
-      types: [{ description: '文件', accept: { 'application/zip': ['.zip'], 'application/json': ['.json'] } }],
-    });
-    const writable = await handle.createWritable();
-    await writable.write(blob);
-    await writable.close();
-    return true;
-  } catch (error) {
-    if (error?.name === 'AbortError') return true;
-    return false;
-  }
-}
-async function shareBlobs(parts, title = '拾藏备份') {
-  if (!navigator.canShare) return false;
-  const files = parts.map(p => new File([p.blob], p.name, { type: p.blob.type || 'application/zip' }));
-  if (!navigator.canShare({ files })) return false;
-  try {
-    await navigator.share({ files, title });
-    return true;
-  } catch (error) {
-    return error?.name === 'AbortError';
-  }
 }
 
 
@@ -1101,7 +1066,7 @@ function renderExportResult(parts) {
   const result = $('#export-result');
   result.classList.remove('hidden');
   $('#start-export').classList.add('hidden');
-  const canShare = Boolean(navigator.canShare);
+  const canShare = canShareFiles();
   result.innerHTML = `<h3>导出完成</h3>
     <p>共 ${parts.length} 个文件，合计 ${formatSize(parts.reduce((s, p) => s + p.size, 0))}。请保存到其他位置，不要只留在浏览器里。</p>
     ${parts.map((p, i) => `<div class="file-row"><b>${esc(p.name)}</b><small>${formatSize(p.size)}</small><button class="ghost-btn" data-save-part="${i}">保存</button></div>`).join('')}
@@ -1114,7 +1079,7 @@ function renderExportResult(parts) {
 
 async function deliverExport(parts, message) {
   if (parts.length === 1) {
-    const saved = await saveWithPicker(parts[0].blob, parts[0].name);
+    const saved = await saveBlob(parts[0].blob, parts[0].name);
     if (!saved) downloadBlob(parts[0].blob, parts[0].name);
   } else {
     for (let i = 0; i < parts.length; i++) {
@@ -1443,7 +1408,7 @@ function bindEvents() {
         const blob = await getBlob(id);
         if (meta && blob) parts.push({ blob, name: meta.name });
       }
-      if (!await shareBlobs(parts, record.title)) toast('当前浏览器不支持分享附件', 3000, 'error');
+      if (!await shareFiles(parts, record.title)) toast('当前浏览器不支持分享附件', 3000, 'error');
     }
     const play = event.target.closest('[data-play-asset]');
     if (play) {
@@ -1518,20 +1483,20 @@ function bindEvents() {
     if (save) {
       const part = state.exportParts[Number(save.dataset.savePart)];
       if (!part) return;
-      const done = await saveWithPicker(part.blob, part.name);
+      const done = await saveBlob(part.blob, part.name);
       if (!done) downloadBlob(part.blob, part.name);
       return;
     }
     if (event.target.id === 'save-all-parts') {
       for (const part of state.exportParts) {
-        const done = await saveWithPicker(part.blob, part.name);
+        const done = await saveBlob(part.blob, part.name);
         if (!done) downloadBlob(part.blob, part.name);
         if (state.exportParts.length > 1) await new Promise(r => setTimeout(r, 400));
       }
       toast('已开始保存，请留意浏览器的下载提示');
     }
     if (event.target.id === 'share-parts') {
-      if (!await shareBlobs(state.exportParts, '拾藏备份')) toast('当前浏览器不支持系统分享', 3500, 'error');
+      if (!await shareFiles(state.exportParts, '拾藏备份')) toast('当前浏览器不支持系统分享', 3500, 'error');
     }
   });
   $('#import-backup').onclick = () => $('#import-file').click();

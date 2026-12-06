@@ -5,7 +5,7 @@ const CACHE = 'shicang-static-v4.0.0';
 const CORE = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icon.svg',
   './icon-192.png', './icon-512.png',
-  './src/app.js', './src/db.js', './src/model.js', './src/backup.js', './src/zip.js', './src/docs.js',
+  './src/app.js', './src/db.js', './src/model.js', './src/backup.js', './src/zip.js', './src/docs.js', './src/platform.js',
 ];
 
 self.addEventListener('install', event => {
