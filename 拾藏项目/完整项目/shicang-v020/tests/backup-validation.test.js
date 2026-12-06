@@ -19,7 +19,7 @@ test('valid backup bundle accepts deep category chains and complete references',
 
 test('backup validation rejects duplicate IDs and broken record references',()=>{
   const duplicate=base();duplicate.tags.push({id:'t1',name:'重复'});
-  assert.throws(()=>validateBackupBundle(duplicate),/重复 ID/);
+  assert.throws(()=>validateBackupBundle(duplicate),/重复 id/i);
   const missingTag=base();missingTag.records[0].tagIds=['missing'];
   assert.throws(()=>validateBackupBundle(missingTag),/不存在的标签/);
   const missingAsset=base();missingAsset.records[0].assetIds=['missing'];
