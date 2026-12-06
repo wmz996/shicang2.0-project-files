@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as zip from '@zip.js/zip.js';
 import { Sha256 } from '../src/services/sha256.js';
 import { writeBackupArchiveV3 } from '../src/services/backup-archive-v3.js';
-import { prepareBackupVolumes } from '../src/services/backup-opfs.js';
+import { prepareBackupVolumes, findBackupVolumeManifest } from '../src/services/backup-opfs.js';
 
 function makeBundle(){
   const bytes=new Uint8Array(8192);for(let i=0;i<bytes.length;i++)bytes[i]=i%251;
@@ -55,4 +55,16 @@ test('OPFS restore rejects missing volumes and unexpected extra files before arc
   const second=namedBlob('backup.part002.zip',[bytes]);
   const extra=namedBlob('unlisted.part999.zip',[bytes]);
   await assert.rejects(()=>prepareBackupVolumes([first,second,extra,manifest]),/额外文件/);
+});
+
+test('volume manifest is detected from JSON content even when Android rewrites its filename and MIME type', async()=>{
+  const manifest={
+    format:'micang-backup-volumes',formatVersion:1,backupId:'test-backup',
+    archiveFormat:'micang-backup',archiveVersion:3,totalVolumes:1,
+    volumes:[{sequence:1,fileName:'part001.zip',size:0,sha256:'0'.repeat(64)}]
+  };
+  const file=Object.assign(new Blob([JSON.stringify(manifest)],{type:'application/octet-stream'}),{name:'download'});
+  assert.equal(await findBackupVolumeManifest([file]),file);
+  const ordinary=Object.assign(new Blob(['{"records":[]}']),{name:'data.json'});
+  assert.equal(await findBackupVolumeManifest([ordinary]),null);
 });
