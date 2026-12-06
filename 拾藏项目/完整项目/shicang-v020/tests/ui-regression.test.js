@@ -40,3 +40,15 @@ test('video frame capture is available for pending and saved video assets', () =
 test('split backup sidecar detection does not depend on its filename', () => {
   assert.match(app, /findBackupVolumeManifest\(files\)/);
 });
+
+test('backup import routes v3 ZIP64 files through the ZIP64 reader', () => {
+  assert.match(app, /import \{readBackupArchiveV3\} from '\.\/services\/backup-archive-v3\.js'/);
+  assert.match(app, /readBackupArchiveV3\(new zip\.BlobReader\(zipFiles\[0\]\)/);
+  assert.match(app, /findBackupVolumeManifest\(files\)/);
+  assert.doesNotMatch(app, /旧版 ZIP \/ JSON 兼容导入一次只能选择一个文件/);
+});
+
+test('record and new attachments are written atomically', () => {
+  assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets\)/);
+  assert.match(app, /categoryDescendantIds,canMoveCategory\} from '\.\/model\.js'/);
+});
