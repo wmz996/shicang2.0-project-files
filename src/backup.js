@@ -1,0 +1,553 @@
+// 拾藏 4.0 · 备份、导出与导入
+import {
+  getAll, getAllAssets, getBlob, commitImport, getMeta, setMeta,
+} from './db.js';
+import {
+  APP_VERSION, FORMAT_VERSION, uid, now, normalizeRecord, normalizeAsset,
+  normalizeCategory, normalizeTag, safeHttpUrl, extOf, today, formatSize,
+} from './model.js';
+import { buildZip, readZip, sha256 } from './zip.js';
+
+const encoder = new TextEncoder();
+const jsonBytes = value => encoder.encode(JSON.stringify(value, null, 2));
+
+export const PART_SIZES = [
+  [512 * 1024 * 1024, '512 MB'],
+  [1024 * 1024 * 1024, '1 GB'],
+  [2 * 1024 * 1024 * 1024, '2 GB'],
+];
+const SINGLE_PART_LIMIT = 2 * 1024 * 1024 * 1024;
+
+async function loadData() {
+  const [records, categories, tags, assets] = await Promise.all([
+    getAll('records'), getAll('categories'), getAll('tags'), getAllAssets(),
+  ]);
+  return { records, categories, tags, assets };
+}
+
+function referencedAssets(records, assets) {
+  const ids = new Set(records.flatMap(r => r.assetIds || []));
+  return assets.filter(a => ids.has(a.id));
+}
+
+/**
+ * 生成分卷备份。每卷都是完整可识别的 ZIP；
+ * 第 1 卷带全部 JSON 数据，其余卷只带附件。
+ */
+export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress = () => {} } = {}) {
+  const data = await loadData();
+  const assets = referencedAssets(data.records, data.assets);
+  const backupId = `${today().replace(/-/g, '')}-${uid().slice(0, 6)}`;
+
+  // 先按体积分卷
+  const groups = [];
+  let current = [];
+  let currentSize = 0;
+  for (const asset of assets) {
+    const size = asset.size || 0;
+    if (current.length && currentSize + size > partSize) {
+      groups.push(current);
+      current = [];
+      currentSize = 0;
+    }
+    current.push(asset);
+    currentSize += size;
+  }
+  groups.push(current);
+  if (!groups.length) groups.push([]);
+  const totalParts = groups.length;
+  const totalBytes = assets.reduce((s, a) => s + (a.size || 0), 0);
+
+  onProgress({ phase: '开始整理', done: 0, total: assets.length, bytes: 0, totalBytes });
+  const parts = [];
+  let processedBytes = 0;
+  let doneCount = 0;
+
+  for (let index = 0; index < totalParts; index++) {
+    const group = groups[index];
+    const entries = [];
+    const assetMeta = [];
+    const checksums = {};
+
+    for (const asset of group) {
+      const blob = await getBlob(asset.id);
+      if (!blob) throw new Error(`附件「${asset.name}」的原始文件缺失，无法完整导出`);
+      const hash = asset.sha256 || await sha256(blob);
+      const path = `assets/${asset.id}.${extOf(asset.name, asset.mime)}`;
+      entries.push({ name: path, data: blob });
+      checksums[path] = hash;
+      const thumb = asset.hasThumb ? await getBlob(`thumb:${asset.id}`) : null;
+      if (thumb) entries.push({ name: `thumbs/${asset.id}.jpg`, data: thumb });
+      assetMeta.push({
+        id: asset.id, name: asset.name, mime: asset.mime, size: blob.size,
+        sha256: hash, width: asset.width || null, height: asset.height || null,
+        hasThumb: Boolean(thumb), createdAt: asset.createdAt,
+      });
+      processedBytes += blob.size;
+      doneCount += 1;
+      onProgress({
+        phase: `打包第 ${index + 1}/${totalParts} 卷`,
+        done: doneCount, total: assets.length, bytes: processedBytes, totalBytes,
+      });
+    }
+
+    const manifest = {
+      format: 'shicang-backup',
+      formatVersion: FORMAT_VERSION,
+      appVersion: APP_VERSION,
+      backupId,
+      createdAt: now(),
+      scope: 'all',
+      counts: {
+        records: index === 0 ? data.records.length : 0,
+        categories: index === 0 ? data.categories.length : 0,
+        tags: index === 0 ? data.tags.length : 0,
+        assets: assetMeta.length,
+      },
+      assetBytes: assetMeta.reduce((s, a) => s + a.size, 0),
+      part: { index: index + 1, total: totalParts },
+    };
+
+    entries.push({ name: 'manifest.json', data: jsonBytes(manifest) });
+    entries.push({ name: 'assets.json', data: jsonBytes(assetMeta) });
+    entries.push({ name: 'checksums.json', data: jsonBytes(checksums) });
+    if (index === 0) {
+      entries.push({ name: 'records.json', data: jsonBytes(data.records) });
+      entries.push({ name: 'categories.json', data: jsonBytes(data.categories) });
+      entries.push({ name: 'tags.json', data: jsonBytes(data.tags) });
+      entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
+    }
+
+    onProgress({ phase: `写入第 ${index + 1}/${totalParts} 卷`, done: doneCount, total: assets.length, bytes: processedBytes, totalBytes });
+    const blob = await buildZip(entries, p => onProgress({
+      phase: `写入第 ${index + 1}/${totalParts} 卷`,
+      done: doneCount, total: assets.length, bytes: processedBytes, totalBytes, entry: p,
+    }));
+    const suffix = totalParts > 1 ? `-第${index + 1}卷共${totalParts}卷` : '';
+    parts.push({
+      name: `拾藏备份-${today()}${suffix}.zip`,
+      blob, size: blob.size, index: index + 1, total: totalParts,
+    });
+  }
+
+  await setMeta('lastBackupAt', now());
+  await setMeta('lastBackupParts', totalParts);
+  onProgress({ phase: '完成', done: assets.length, total: assets.length, bytes: processedBytes, totalBytes });
+  return { parts, backupId, totalParts, totalBytes, recordCount: data.records.length };
+}
+
+/** 只导出选中的若干条记录（含附件），用于批量下载。 */
+export async function exportRecords(ids, { onProgress = () => {} } = {}) {
+  const data = await loadData();
+  const idSet = new Set(ids);
+  const records = data.records.filter(r => idSet.has(r.id));
+  if (!records.length) throw new Error('没有选中任何记录');
+  const assets = referencedAssets(records, data.assets);
+  const totalBytes = assets.reduce((s, a) => s + (a.size || 0), 0);
+  if (totalBytes > SINGLE_PART_LIMIT) {
+    throw new Error(`所选记录附件约 ${formatSize(totalBytes)}，超过单包 2GB 上限。请减少选择，或改用「完整备份 · 分卷」。`);
+  }
+  const catIds = new Set(records.map(r => r.categoryId).filter(Boolean));
+  const categories = data.categories.filter(c => catIds.has(c.id) || catIds.has(c.parentId));
+  const tagIds = new Set(records.flatMap(r => r.tagIds || []));
+  const tags = data.tags.filter(t => tagIds.has(t.id));
+
+  const entries = [];
+  const assetMeta = [];
+  const checksums = {};
+  let processed = 0;
+  for (const asset of assets) {
+    const blob = await getBlob(asset.id);
+    if (!blob) throw new Error(`附件「${asset.name}」缺失`);
+    const hash = asset.sha256 || await sha256(blob);
+    const path = `assets/${asset.id}.${extOf(asset.name, asset.mime)}`;
+    entries.push({ name: path, data: blob });
+    checksums[path] = hash;
+    const thumb = asset.hasThumb ? await getBlob(`thumb:${asset.id}`) : null;
+    if (thumb) entries.push({ name: `thumbs/${asset.id}.jpg`, data: thumb });
+    assetMeta.push({
+      id: asset.id, name: asset.name, mime: asset.mime, size: blob.size,
+      sha256: hash, width: asset.width || null, height: asset.height || null,
+      hasThumb: Boolean(thumb), createdAt: asset.createdAt,
+    });
+    processed += blob.size;
+    onProgress({ phase: '读取附件', done: assetMeta.length, total: assets.length, bytes: processed, totalBytes });
+  }
+
+  const manifest = {
+    format: 'shicang-backup', formatVersion: FORMAT_VERSION, appVersion: APP_VERSION,
+    backupId: `sel-${uid().slice(0, 8)}`, createdAt: now(), scope: 'selection',
+    counts: { records: records.length, categories: categories.length, tags: tags.length, assets: assetMeta.length },
+    assetBytes: totalBytes, part: { index: 1, total: 1 },
+  };
+  entries.push({ name: 'manifest.json', data: jsonBytes(manifest) });
+  entries.push({ name: 'records.json', data: jsonBytes(records) });
+  entries.push({ name: 'categories.json', data: jsonBytes(categories) });
+  entries.push({ name: 'tags.json', data: jsonBytes(tags) });
+  entries.push({ name: 'assets.json', data: jsonBytes(assetMeta) });
+  entries.push({ name: 'checksums.json', data: jsonBytes(checksums) });
+  entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
+
+  const blob = await buildZip(entries, p => onProgress({ phase: '打包', bytes: processed, totalBytes, entry: p }));
+  const label = records.length === 1 ? records[0].title.slice(0, 20).replace(/[\\/:*?"<>|]/g, '') : `${records.length}条记录`;
+  return { name: `拾藏导出-${label}-${today()}.zip`, blob, size: blob.size };
+}
+
+/** 仅导出元数据 JSON（不含附件），体积极小，适合快速备份索引。 */
+export async function exportJson() {
+  const data = await loadData();
+  const doc = {
+    format: 'shicang-backup-json', formatVersion: FORMAT_VERSION, appVersion: APP_VERSION,
+    createdAt: now(), records: data.records, categories: data.categories, tags: data.tags,
+    assets: data.assets.map(({ ...a }) => a),
+  };
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+  return { name: `拾藏数据-${today()}.json`, blob, size: blob.size };
+}
+
+function readmeText(manifest) {
+  return `拾藏备份包
+版本 ${manifest.appVersion} · 格式 v${manifest.formatVersion}
+创建时间 ${manifest.createdAt}
+本卷 ${manifest.part.index} / ${manifest.part.total}
+
+包内包含：
+- manifest.json   备份说明与分卷信息
+- records.json    收藏记录（仅第 1 卷）
+- categories.json 分类（仅第 1 卷）
+- tags.json       标签（仅第 1 卷）
+- assets.json     本卷附件元数据
+- checksums.json  附件 SHA-256
+- assets/         原始附件
+
+请勿手动修改文件名或 ID。分卷备份需要把所有卷一起导入。
+`;
+}
+
+function legacyConvert(items, files) {
+  const categories = [], tags = [], records = [], assets = [], blobs = new Map();
+  const catMap = new Map(), tagMap = new Map();
+  const getCat = name => {
+    if (!name) return null;
+    if (!catMap.has(name)) {
+      const c = normalizeCategory({ name });
+      catMap.set(name, c);
+      categories.push(c);
+    }
+    return catMap.get(name).id;
+  };
+  const getTag = (name, group) => {
+    const key = `${group}\u0000${name}`;
+    if (!tagMap.has(key)) {
+      const t = normalizeTag({ name, group: group || '未分组' });
+      tagMap.set(key, t);
+      tags.push(t);
+    }
+    return tagMap.get(key).id;
+  };
+  for (const old of items) {
+    const oldType = old.type || 'other';
+    const type = oldType === 'image' ? 'image' : oldType === 'video' ? 'video' : oldType === 'text' ? 'text' : 'web';
+    const assetIds = [];
+    let coverAssetId = null;
+    for (const a of old.assets || []) {
+      const keys = [
+        a.file, a.id ? `images/${a.id}.${extOf(a.name, a.mime)}` : null,
+        a.id ? `images/${a.id}.jpg` : null, a.id ? `images/${a.id}.png` : null,
+        a.id ? `images/${a.id}.webp` : null,
+      ].filter(Boolean);
+      let blob = null;
+      for (const key of keys) {
+        if (files.has(key)) { blob = files.get(key); break; }
+      }
+      if (!blob) continue;
+      const id = uid();
+      const mime = a.mime || blob.type || 'image/jpeg';
+      const name = a.name || `legacy-${id}.${extOf('', mime)}`;
+      const meta = normalizeAsset({ id, name, mime, size: blob.size, blob });
+      assets.push(meta);
+      blobs.set(id, blob);
+      assetIds.push(id);
+      if (a.id && a.id === old.coverId) coverAssetId = id;
+    }
+    const oldTags = Array.isArray(old.tags) ? old.tags : String(old.tags || '').split(/[,，\s]+/).filter(Boolean);
+    const tagIds = oldTags.map(t => getTag(t, (old.tagGroups || {})[t] || '未分组'));
+    const links = [old.sourceUrl, ...(Array.isArray(old.urls) ? old.urls : [])].map(safeHttpUrl).filter(Boolean);
+    const note = [old.notes, old.series ? `系列：${old.series}` : '', old.localPath ? `原记录本地路径：${old.localPath}` : '', old.quantityNote ? `数量备注：${old.quantityNote}` : ''].filter(Boolean).join('\n');
+    const oldStatus = old.status === 'inbox' ? 'record' : (['triage', 'archived', 'broken', 'duplicate'].includes(old.status) ? old.status : 'triage');
+    const oldRights = old.rights === 'unknown' ? 'unmarked' : old.rights === 'pirated' ? 'suspected' : (['official', 'licensed', 'unclear', 'unmarked', 'suspected'].includes(old.rights) ? old.rights : 'unmarked');
+    records.push(normalizeRecord({
+      id: old.id || uid(), type, title: old.title || '未命名收藏',
+      author: old.creator || old.author || '', source: old.sourceName || old.source || '',
+      categoryId: getCat(old.category || ''), tagIds, note, links, assetIds,
+      coverAssetId: coverAssetId || assetIds[0] || null,
+      createdAt: old.createdAt, updatedAt: old.updatedAt, deletedAt: old.deletedAt || null,
+      content: {
+        series: old.series || '', foundAt: old.foundAt || '', status: oldStatus,
+        rights: oldRights, rating: old.rating || 0,
+        imageCount: old.imageCount ?? null, videoCount: old.videoCount ?? null,
+        quantityNote: old.quantityNote || '', localPath: old.localPath || '',
+        textContent: old.textContent || '', subjects: old.subjects || [],
+      },
+    }));
+  }
+  return { records, categories, tags, assets, blobs, legacy: true };
+}
+
+async function parseOneZip(file, onProgress) {
+  const files = await readZip(file, onProgress);
+  if (!files.has('manifest.json')) {
+    if (files.has('collection.json')) {
+      const old = JSON.parse(await files.get('collection.json').text());
+      return { legacyBundle: legacyConvert(old.items || [], files) };
+    }
+    throw new Error(`「${file.name}」不是拾藏备份包`);
+  }
+  const manifest = JSON.parse(await files.get('manifest.json').text());
+  if (manifest.format !== 'shicang-backup') throw new Error(`「${file.name}」不是拾藏备份包`);
+  if (Number(manifest.formatVersion) > FORMAT_VERSION) {
+    throw new Error('备份来自更高版本的拾藏，请先升级程序再导入');
+  }
+  const partIndex = manifest.part?.index || 1;
+  const partTotal = manifest.part?.total || 1;
+  let records = [], categories = [], tags = [];
+  if (partIndex === 1 && files.has('records.json')) {
+    records = JSON.parse(await files.get('records.json').text());
+    categories = files.has('categories.json') ? JSON.parse(await files.get('categories.json').text()) : [];
+    tags = files.has('tags.json') ? JSON.parse(await files.get('tags.json').text()) : [];
+  }
+  const assetMeta = files.has('assets.json') ? JSON.parse(await files.get('assets.json').text()) : [];
+  const checksums = files.has('checksums.json') ? JSON.parse(await files.get('checksums.json').text()) : {};
+  return { manifest, partIndex, partTotal, records, categories, tags, assetMeta, checksums, files };
+}
+
+export async function prepareImport(fileList, { verify = true, onProgress = () => {} } = {}) {
+  const files = [...fileList];
+  if (!files.length) throw new Error('没有选择文件');
+
+  // JSON 单文件
+  if (files.length === 1 && /\.json$/i.test(files[0].name)) {
+    const doc = JSON.parse(await files[0].text());
+    let bundle;
+    const report = { legacy: false, notes: [], conflicts: [], warnings: [] };
+    if (doc.format === 'shicang-backup-json' || Array.isArray(doc.records)) {
+      bundle = {
+        records: (doc.records || []).map(normalizeRecord),
+        categories: (doc.categories || []).map(normalizeCategory),
+        tags: (doc.tags || []).map(normalizeTag),
+        assets: [], blobs: new Map(),
+      };
+      report.notes.push('这是 JSON 数据备份，不包含原始附件；重新导入后可保留记录与元数据。');
+    } else if (Array.isArray(doc.items)) {
+      bundle = legacyConvert(doc.items, new Map());
+      report.legacy = true;
+      report.notes.push('识别为旧版 JSON；旧版附件不在 JSON 中，图片和视频无法恢复。');
+    } else {
+      throw new Error('JSON 数据格式无法识别');
+    }
+    return reconcile(bundle, report);
+  }
+
+  const parsed = [];
+  for (const file of files) {
+    if (!/\.zip$/i.test(file.name)) throw new Error(`「${file.name}」不是 ZIP 备份`);
+    parsed.push(await parseOneZip(file, p => onProgress({ phase: `读取 ${file.name}`, ...p })));
+  }
+
+  const legacy = parsed.filter(p => p.legacyBundle);
+  if (legacy.length) {
+    if (parsed.length > 1) throw new Error('旧版备份请单独导入，不要与新版备份混在一起');
+    const b = legacy[0].legacyBundle;
+    return reconcile(b, {
+      legacy: true, conflicts: [], notes: ['识别为旧版收藏索引 ZIP。旧备份中没有打包的文件无法恢复。'], warnings: [],
+    });
+  }
+
+  const first = parsed[0];
+  const backupId = first.manifest.backupId || 'unknown';
+  const sameBackup = parsed.every(p => (p.manifest.backupId || 'unknown') === backupId);
+  if (!sameBackup) throw new Error('选择的多个 ZIP 不属于同一次备份，请只导入同一备份的所有分卷');
+  const totalParts = Math.max(...parsed.map(p => p.partTotal));
+  if (parsed.length !== totalParts) {
+    throw new Error(`这是一套 ${totalParts} 卷的备份，当前只选择了 ${parsed.length} 卷。请把全部分卷一起选中再导入。`);
+  }
+  const partIndexes = new Set(parsed.map(p => p.partIndex));
+  for (let i = 1; i <= totalParts; i++) {
+    if (!partIndexes.has(i)) throw new Error(`缺少第 ${i} 卷，无法完整恢复`);
+  }
+  const head = parsed.find(p => p.partIndex === 1) || first;
+
+  const records = head.records.map(normalizeRecord);
+  const categories = head.categories.map(normalizeCategory);
+  const tags = head.tags.map(normalizeTag);
+  const assets = [];
+  const blobs = new Map();
+  const thumbs = new Map();
+  const warnings = [];
+
+  let done = 0;
+  for (const part of parsed) {
+    for (const raw of part.assetMeta) {
+      const meta = normalizeAsset(raw);
+      const path = Object.keys(part.checksums).find(k => k.startsWith(`assets/${meta.id}.`))
+        || `assets/${meta.id}.${extOf(meta.name, meta.mime)}`;
+      const blob = part.files.get(path);
+      if (!blob) {
+        warnings.push(`缺少附件文件：${meta.name}`);
+        continue;
+      }
+      if (verify && part.checksums[path]) {
+        onProgress({ phase: `校验 ${meta.name}`, done, total: 0 });
+        const actual = await sha256(blob);
+        if (actual !== part.checksums[path]) throw new Error(`附件校验失败：${meta.name}（文件可能损坏）`);
+      }
+      meta.size = blob.size;
+      const thumb = part.files.get(`thumbs/${meta.id}.jpg`);
+      if (thumb) { thumbs.set(meta.id, thumb); meta.hasThumb = true; }
+      assets.push(meta);
+      blobs.set(meta.id, blob);
+      done += 1;
+      onProgress({ phase: '校验附件', done, total: 0 });
+    }
+  }
+
+  return reconcile({
+    records, categories, tags, assets, blobs, thumbs, legacy: false,
+  }, { legacy: false, conflicts: [], notes: warnings, warnings });
+}
+
+async function reconcile(incoming, report) {
+  const [currentRecords, currentAssets, currentCats, currentTags] = await Promise.all([
+    getAll('records'), getAll('assets'), getAll('categories'), getAll('tags'),
+  ]);
+  const existingR = new Map(currentRecords.map(x => [x.id, x]));
+  const existingA = new Map(currentAssets.map(x => [x.id, x]));
+  const existingC = new Map(currentCats.map(x => [x.id, x]));
+  const existingT = new Map(currentTags.map(x => [x.id, x]));
+
+  const catMap = new Map(), tagMap = new Map(), assetMap = new Map();
+  const cats = [], tags = [], assets = [], records = [];
+  let skipped = 0;
+
+  for (const c of incoming.categories) {
+    const old = existingC.get(c.id);
+    if (old && (old.name !== c.name || old.parentId !== c.parentId)) {
+      const id = uid();
+      catMap.set(c.id, id);
+      cats.push({ ...c, id });
+      report.conflicts.push(`分类重名/ID 冲突：${c.name}（已另存）`);
+    } else if (!old) cats.push(c);
+  }
+  for (const c of cats) if (c.parentId) c.parentId = catMap.get(c.parentId) || c.parentId;
+  const incomingCatMap = new Map(cats.map(c => [c.id, c]));
+  for (const c of cats) {
+    const parent = c.parentId ? incomingCatMap.get(c.parentId) || existingC.get(c.parentId) : null;
+    if (parent?.parentId) {
+      c.parentId = parent.parentId;
+      report.notes.push(`分类「${c.name}」超过两级，已调整为第二级。`);
+    }
+  }
+
+  for (const t of incoming.tags) {
+    const old = existingT.get(t.id);
+    if (old && (old.name !== t.name || old.group !== t.group)) {
+      const id = uid();
+      tagMap.set(t.id, id);
+      tags.push({ ...t, id });
+      report.conflicts.push(`标签 ID 冲突：${t.name}（已另存）`);
+    } else if (!old) tags.push(t);
+  }
+
+  for (const a of incoming.assets) {
+    const old = existingA.get(a.id);
+    if (!old) {
+      assets.push(a);
+      assetMap.set(a.id, a.id);
+    } else {
+      const oldHash = old.sha256 || null;
+      if (oldHash && a.sha256 && oldHash === a.sha256) {
+        assetMap.set(a.id, a.id);
+        skipped += 1;
+      } else {
+        const id = uid();
+        assets.push({ ...a, id });
+        assetMap.set(a.id, id);
+        report.conflicts.push(`附件 ID 冲突：${a.name}（已另存）`);
+      }
+    }
+  }
+
+  for (const raw of incoming.records) {
+    const r = normalizeRecord(raw);
+    r.categoryId = catMap.get(r.categoryId) || r.categoryId;
+    r.tagIds = r.tagIds.map(id => tagMap.get(id) || id);
+    r.assetIds = r.assetIds.map(id => assetMap.get(id) || id);
+    r.coverAssetId = assetMap.get(r.coverAssetId) || r.coverAssetId;
+    const old = existingR.get(r.id);
+    if (old) {
+      const comparable = x => JSON.stringify({ ...x, updatedAt: null });
+      if (comparable(old) === comparable(r)) { skipped += 1; continue; }
+      r.id = uid();
+      report.conflicts.push(`记录 ID 冲突：${r.title}（已作为新记录导入）`);
+    }
+    records.push(r);
+  }
+
+  const validCatIds = new Set([...existingC.keys(), ...cats.map(x => x.id)]);
+  const validTagIds = new Set([...existingT.keys(), ...tags.map(x => x.id)]);
+  const validAssetIds = new Set([...existingA.keys(), ...assets.map(x => x.id)]);
+  for (const c of cats) {
+    if (c.parentId && !validCatIds.has(c.parentId)) {
+      c.parentId = null;
+      report.notes.push(`分类「${c.name}」的上级不存在，已调整为一级分类。`);
+    }
+  }
+  for (const r of records) {
+    if (r.categoryId && !validCatIds.has(r.categoryId)) {
+      r.categoryId = null;
+      report.notes.push(`记录「${r.title}」引用了不存在的分类，已设为未分类。`);
+    }
+    r.tagIds = r.tagIds.filter(id => validTagIds.has(id));
+    r.assetIds = r.assetIds.filter(id => validAssetIds.has(id));
+    if (r.coverAssetId && !r.assetIds.includes(r.coverAssetId)) r.coverAssetId = r.assetIds[0] || null;
+  }
+
+  // 只保留真正被引用（或被本次记录引用）的附件二进制
+  const assetsById = new Map(assets.map(a => [a.id, a]));
+  const blobs = new Map();
+  for (const [id, blob] of incoming.blobs || []) {
+    const mapped = assetMap.get(id) || id;
+    if (assetsById.has(mapped)) blobs.set(mapped, blob);
+  }
+  for (const [id, blob] of incoming.thumbs || []) {
+    const mapped = assetMap.get(id) || id;
+    if (assetsById.has(mapped)) blobs.set(`thumb:${mapped}`, blob);
+  }
+
+  return {
+    bundle: { records, categories: cats, tags, assets, blobs },
+    report: {
+      ...report,
+      counts: { records: records.length, categories: cats.length, tags: tags.length, assets: assets.length },
+      skipped,
+    },
+  };
+}
+
+export async function commitPreparedImport(prepared) {
+  await commitImport(prepared.bundle);
+}
+
+export async function checkIntegrity() {
+  const [records, assets] = await Promise.all([getAll('records'), getAllAssets()]);
+  const ids = new Set(assets.map(a => a.id));
+  const missing = [];
+  for (const r of records) {
+    for (const id of r.assetIds || []) if (!ids.has(id)) missing.push({ record: r.title, assetId: id });
+  }
+  return { records: records.length, assets: assets.length, missing };
+}
+
+export async function lastBackupInfo() {
+  return { at: await getMeta('lastBackupAt'), parts: await getMeta('lastBackupParts') };
+}
