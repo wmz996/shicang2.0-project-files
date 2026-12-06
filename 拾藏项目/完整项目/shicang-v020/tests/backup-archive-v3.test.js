@@ -44,3 +44,36 @@ test('v3 writer refuses missing output streams and invalid attachment references
   const broken=bundle();broken.records[0].assetIds=['missing'];
   await assert.rejects(()=>writeBackupArchiveV3(broken,{zip,writer:new zip.BlobWriter()}),/不存在的附件/);
 });
+
+
+test('v3 archive supports split ZIP output and reads volumes in order',async()=>{
+  const parts=[];
+  function* disks(){
+    while(true){
+      const chunks=[];
+      parts.push(chunks);
+      yield new WritableStream({write(chunk){chunks.push(Uint8Array.from(chunk));}});
+    }
+  }
+  const large=bundle();
+  const payload=new Uint8Array(8192);
+  for(let i=0;i<payload.length;i++)payload[i]=i%251;
+  large.assets[0].blob=new Blob([payload]);
+  large.assets[0].size=payload.length;
+  await writeBackupArchiveV3(large,{zip,writer:new zip.SplitDataWriter(disks(),1024)});
+  assert.ok(parts.length>1);
+  const readers=parts.map(chunks=>{
+    const size=chunks.reduce((n,c)=>n+c.length,0);
+    const bytes=new Uint8Array(size);let offset=0;
+    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+    return new zip.Uint8ArrayReader(bytes);
+  });
+  const reader=new zip.ZipReader(new zip.SplitDataReader(readers));
+  try {
+    const entries=await reader.getEntries();
+    const asset=entries.find(entry=>entry.filename==='assets/a1.blob');
+    assert.ok(asset);
+    const restored=await asset.getData(new zip.Uint8ArrayWriter());
+    assert.deepEqual(restored,payload);
+  } finally { await reader.close(); }
+});
