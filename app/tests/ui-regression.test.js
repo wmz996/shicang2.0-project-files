@@ -49,6 +49,6 @@ test('backup import routes v3 ZIP64 files through the ZIP64 reader', () => {
 });
 
 test('record, new attachments and newly-created tags are written atomically', () => {
-  assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets\)/);
+  assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets,newTags\)/);
   assert.match(app, /categoryDescendantIds,canMoveCategory\} from '\.\/model\.js'/);
 });
