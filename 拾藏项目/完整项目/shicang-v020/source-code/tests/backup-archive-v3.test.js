@@ -81,7 +81,16 @@ test('v3 archive supports split ZIP output and reads volumes in order',async()=>
 test('v3 archive reader rejects Windows-style backslash paths',async()=>{
   const output=new zip.BlobWriter('application/zip');
   const writer=new zip.ZipWriter(output);
-  await writer.add('..\\\\evil.txt',new zip.TextReader('bad'));
+  await writer.add('abc.txt',new zip.TextReader('bad'));
   const blob=await writer.close();
-  await assert.rejects(()=>readBackupArchiveV3(new zip.BlobReader(blob),{zip}),/不安全的文件路径/);
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  const from=new TextEncoder().encode('abc.txt');
+  const to=new TextEncoder().encode('..\\\\evil');
+  let replacements=0;
+  for(let i=0;i<=bytes.length-from.length;i++){
+    let match=true;for(let j=0;j<from.length;j++)if(bytes[i+j]!==from[j]){match=false;break;}
+    if(match){bytes.set(to,i);replacements++;i+=from.length-1;}
+  }
+  assert.equal(replacements,2);
+  await assert.rejects(()=>readBackupArchiveV3(new zip.BlobReader(new Blob([bytes])),{zip}),/不安全的文件路径/);
 });
