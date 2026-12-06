@@ -42,3 +42,16 @@ test('a staging write with an unknown store is rejected before creating a datase
   await assert.rejects(()=>db.createStagingDatabase({records:[],unknown:[]}),/未知数据表/);
   assert.equal(db.getActiveDatabaseName(),'micang_library');
 });
+
+
+test('invalid staged restore is rejected before a temporary database is created', async()=>{
+  await db.initDB();
+  await db.put('records',{id:'safe-record',title:'当前数据'});
+  const before=db.getActiveDatabaseName();
+  await assert.rejects(()=>db.createStagingDatabase({
+    records:[{id:'broken-record',title:'引用缺失附件',assetIds:['not-present']}],
+    assets:[],categories:[],tags:[]
+  }),/不存在的附件/);
+  assert.equal(db.getActiveDatabaseName(),before);
+  assert.deepEqual((await db.getAll('records')).map(x=>x.id),['safe-record']);
+});
