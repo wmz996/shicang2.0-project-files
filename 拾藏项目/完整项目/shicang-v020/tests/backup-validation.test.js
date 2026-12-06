@@ -45,3 +45,14 @@ test('backup validation rejects unsupported stores and malformed collections',()
   assert.throws(()=>validateBackupBundle({records:{}}),/数据表格式无效/);
   assert.throws(()=>validateBackupBundle({records:[],secret:[]}),/未知数据表/);
 });
+
+test('backup validation accepts linked image thumbnail assets and rejects invalid links',()=>{
+  const separate=base();
+  separate.assets.push({id:'thumb-1',name:'缩略图.jpg',mime:'image/jpeg',blob:new Blob(['thumb'])});
+  separate.assets[0].thumbnailAssetId='thumb-1';
+  assert.doesNotThrow(()=>validateBackupBundle(separate));
+  const self=base();self.assets[0].thumbnailAssetId='a1';
+  assert.throws(()=>validateBackupBundle(self),/自身设为缩略图/);
+  const wrong=base();wrong.assets.push({id:'thumb-2',name:'文本',mime:'text/plain',blob:new Blob(['x'])});wrong.assets[0].thumbnailAssetId='thumb-2';
+  assert.throws(()=>validateBackupBundle(wrong),/不是图片/);
+});
