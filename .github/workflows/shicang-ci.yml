@@ -1,4 +1,4 @@
-name: Shicang CI
+name: MiCang CI
 
 on:
   push:
@@ -22,18 +22,6 @@ jobs:
       - name: Run core tests
         working-directory: 拾藏项目/完整项目/shicang-v020
         run: npm test
-      - name: Package Android test build
-        working-directory: 拾藏项目/完整项目/shicang-v020
-        run: |
-          mkdir -p /tmp/shicang-v030-test-build
-          cp index.html styles.css manifest.webmanifest sw.js icon-192.png icon-512.png icon.svg /tmp/shicang-v030-test-build/
-          cp -R src /tmp/shicang-v030-test-build/
-      - name: Upload test build
-        uses: actions/upload-artifact@v4
-        with:
-          name: shicang-v030-test-build
-          path: /tmp/shicang-v030-test-build/
-          if-no-files-found: error
       - name: Check JavaScript syntax
         working-directory: 拾藏项目/完整项目/shicang-v020
         run: |
@@ -41,3 +29,16 @@ jobs:
           node --check src/backup.js
           node --check src/db.js
           node --check src/model.js
+          node --check src/services/library-query.js
+      - name: Package Android test build
+        working-directory: 拾藏项目/完整项目/shicang-v020
+        run: |
+          mkdir -p /tmp/micang-v030-test-build
+          cp index.html styles.css manifest.webmanifest sw.js icon-192.png icon-512.png icon.svg /tmp/micang-v030-test-build/
+          cp -R src /tmp/micang-v030-test-build/
+      - name: Upload test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: micang-v030-test-build
+          path: /tmp/micang-v030-test-build/
+          if-no-files-found: error
