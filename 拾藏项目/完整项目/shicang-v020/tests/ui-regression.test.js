@@ -13,9 +13,11 @@ test('record save iterates all custom fields and remains safe when none exist', 
 test('category management defines its descendant-count matcher', () => {
   assert.match(app, /function categoryMatches\(record,categoryId\)/);
   assert.match(app, /categoryDescendantIds\(state\.categories,categoryId\)/);
+  assert.match(app, /categoryDescendantIds,canMoveCategory} from '\.\/model\.js'/);
 });
 
 test('legacy import attempts to create portable video preview assets', () => {
+  assert.match(app, /putRecordWithAssets\(normalizeRecord\(r\),newAssets\)/);
   assert.match(app, /async function addLegacyVideoThumbnails\(bundle\)/);
   assert.match(app, /await addLegacyVideoThumbnails\(prepared\.bundle\)/);
 });
