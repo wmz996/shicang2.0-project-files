@@ -52,7 +52,8 @@ state.assets = assets;
 
 - `CACHE = 'shicang-static-v4.3.0'`，`activate` 时删除其它 `shicang-static*` 缓存。
 - 导航请求：网络优先，失败回退缓存的 `index.html`。
-- 静态资源：先返回缓存，同时后台请求并更新缓存（stale-while-revalidate）。
+- JS / CSS / manifest：网络优先，成功即写回缓存；断网回退缓存。这样升级后下一次打开就是新代码，不会出现「HTML 更新了、JS 还是旧的」。
+- 图标等不变资源：先返回缓存，同时后台请求并更新缓存（stale-while-revalidate）。
 - 注册时检测 `waiting`，显示「有新版本」横幅；点击后 `SKIP_WAITING` 并刷新一次。
 - 设置里的「清理离线缓存」会注销 Service Worker 并清空 Cache Storage，但不动 IndexedDB。
 
