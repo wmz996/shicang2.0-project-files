@@ -1,4 +1,4 @@
-// 拾藏 4.0 · 备份、导出与导入
+// 米仓 4.0 · 备份、导出与导入
 import {
   getAll, getAllAssets, getBlob, commitImport, getMeta, setMeta,
 } from './db.js';
@@ -125,7 +125,7 @@ export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress =
     }));
     const suffix = totalParts > 1 ? `-第${index + 1}卷共${totalParts}卷` : '';
     parts.push({
-      name: `拾藏备份-${today()}${suffix}.zip`,
+      name: `米仓备份-${today()}${suffix}.zip`,
       blob, size: blob.size, index: index + 1, total: totalParts,
     });
   }
@@ -190,7 +190,7 @@ export async function exportRecords(ids, { onProgress = () => {} } = {}) {
 
   const blob = await buildZip(entries, p => onProgress({ phase: '打包', bytes: processed, totalBytes, entry: p }));
   const label = records.length === 1 ? records[0].title.slice(0, 20).replace(/[\\/:*?"<>|]/g, '') : `${records.length}条记录`;
-  return { name: `拾藏导出-${label}-${today()}.zip`, blob, size: blob.size };
+  return { name: `米仓导出-${label}-${today()}.zip`, blob, size: blob.size };
 }
 
 /** 仅导出元数据 JSON（不含附件），体积极小，适合快速备份索引。 */
@@ -202,11 +202,11 @@ export async function exportJson() {
     assets: data.assets.map(({ ...a }) => a),
   };
   const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
-  return { name: `拾藏数据-${today()}.json`, blob, size: blob.size };
+  return { name: `米仓数据-${today()}.json`, blob, size: blob.size };
 }
 
 function readmeText(manifest) {
-  return `拾藏备份包
+  return `米仓备份包
 版本 ${manifest.appVersion} · 格式 v${manifest.formatVersion}
 创建时间 ${manifest.createdAt}
 本卷 ${manifest.part.index} / ${manifest.part.total}
@@ -301,12 +301,12 @@ async function parseOneZip(file, onProgress) {
       const old = JSON.parse(await files.get('collection.json').text());
       return { legacyBundle: legacyConvert(old.items || [], files) };
     }
-    throw new Error(`「${file.name}」不是拾藏备份包`);
+    throw new Error(`「${file.name}」不是米仓备份包`);
   }
   const manifest = JSON.parse(await files.get('manifest.json').text());
-  if (manifest.format !== 'shicang-backup') throw new Error(`「${file.name}」不是拾藏备份包`);
+  if (manifest.format !== 'shicang-backup') throw new Error(`「${file.name}」不是米仓备份包`);
   if (Number(manifest.formatVersion) > FORMAT_VERSION) {
-    throw new Error('备份来自更高版本的拾藏，请先升级程序再导入');
+    throw new Error('备份来自更高版本的米仓，请先升级程序再导入');
   }
   const partIndex = manifest.part?.index || 1;
   const partTotal = manifest.part?.total || 1;

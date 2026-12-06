@@ -1,4 +1,4 @@
-// 拾藏 4.0 · 应用主逻辑
+// 米仓 4.0 · 应用主逻辑
 import {
   initDB, getAll, get, put, putMany, remove, removeMany, clearStore, setMeta, getMeta,
   getBlob, putBlob, deleteBlobs, getAllAssets, storageEstimate,
@@ -62,15 +62,26 @@ const isLive = r => !r.deletedAt;
 
 function categoryPath(c) {
   if (!c) return '';
-  const parent = c.parentId ? catOf(c.parentId) : null;
-  return parent ? `${parent.name} / ${c.name}` : c.name;
+  const names = [];
+  let node = c, guard = 0;
+  while (node && guard++ < 64) {
+    names.unshift(node.name);
+    node = node.parentId ? catOf(node.parentId) : null;
+  }
+  return names.join(' / ');
+}
+function categoryDescendants(id, acc = []) {
+  for (const child of state.categories.filter(c => c.parentId === id)) {
+    if (acc.includes(child.id)) continue;
+    acc.push(child.id);
+    categoryDescendants(child.id, acc);
+  }
+  return acc;
 }
 function categoryMatches(record, id) {
   if (!id) return true;
-  const ids = [id];
-  const parent = catOf(id);
-  if (parent && !parent.parentId) ids.push(...state.categories.filter(c => c.parentId === id).map(c => c.id));
-  return ids.includes(record.categoryId);
+  if (record.categoryId === id) return true;
+  return categoryDescendants(id).includes(record.categoryId);
 }
 function recordText(r) {
   const c = r.content || {};
@@ -96,7 +107,8 @@ async function assetUrl(assetId, full = false) {
   const meta = assetOf(assetId);
   if (!meta) return '';
   let blob = null;
-  if (!full && meta.hasThumb) blob = await getBlob(`thumb:${assetId}`);
+  if (!full && meta.mime.startsWith('video/')) blob = await getBlob(`poster:${assetId}`);
+  if (!full && !blob && meta.hasThumb) blob = await getBlob(`thumb:${assetId}`);
   if (!blob) blob = await getBlob(assetId);
   if (!blob) return '';
   const url = URL.createObjectURL(blob);
@@ -104,6 +116,28 @@ async function assetUrl(assetId, full = false) {
   capCache(cache);
   return url;
 }
+const thumbRetry = new Set();
+async function backfillThumbs() {
+  const need = state.assets.filter(a => !a.hasThumb && (a.mime.startsWith('image/') || a.mime.startsWith('video/')) && !thumbRetry.has(a.id));
+  for (const asset of need.slice(0, 6)) {
+    thumbRetry.add(asset.id);
+    try {
+      const blob = await getBlob(asset.id);
+      if (!blob) continue;
+      const { thumb, width, height } = await makeThumb(blob);
+      if (!thumb) continue;
+      await putBlob(`thumb:${asset.id}`, thumb);
+      const meta = { ...asset, hasThumb: true, width: asset.width || width, height: asset.height || height };
+      await put('assets', meta);
+      const current = state.assets.find(a => a.id === asset.id);
+      if (current) Object.assign(current, meta);
+      thumbUrls.delete(asset.id); fullUrls.delete(asset.id);
+    } catch (error) { console.warn('补封面失败', error); }
+  }
+  if (need.length) { hydrateCovers(); }
+  if (need.length > 6) setTimeout(backfillThumbs, 800);
+}
+
 function hydrateCovers(root = document) {
   $$('[data-cover]', root).forEach(async img => {
     const url = await assetUrl(img.dataset.cover);
@@ -117,23 +151,32 @@ function hydrateCovers(root = document) {
 }
 
 
-function askConfirm(message, okText = '确定') {
+function askConfirm(message, okText = '确定', tone = 'danger') {
   return new Promise(resolve => {
-    const dialog = $('#simple-dialog');
-    $('#simple-content').innerHTML = `<h3>请确认</h3>
+    const dialog = document.createElement('dialog');
+    dialog.className = 'sheet compact-sheet confirm-sheet';
+    dialog.innerHTML = `<div id="confirm-body">
+      <h3>请确认</h3>
       <p class="confirm-text">${esc(message).replace(/\n/g, '<br>')}</p>
-      <div class="compact-actions"><button class="ghost-btn" id="confirm-cancel">取消</button><button class="danger-btn" id="confirm-ok">${esc(okText)}</button></div>`;
-    if (dialog.open) dialog.close();
-    dialog.showModal();
+      <div class="compact-actions">
+        <button class="ghost-btn" data-confirm="0">取消</button>
+        <button class="${tone === 'danger' ? 'danger-btn' : 'primary-btn'}" data-confirm="1">${esc(okText)}</button>
+      </div></div>`;
+    document.body.appendChild(dialog);
+    let settled = false;
     const finish = value => {
-      dialog.removeEventListener('close', onClose);
-      if (dialog.open) dialog.close();
+      if (settled) return;
+      settled = true;
       resolve(value);
+      if (dialog.open) dialog.close();
+      setTimeout(() => dialog.remove(), 120);
     };
-    const onClose = () => resolve(false);
-    dialog.addEventListener('close', onClose);
-    $('#confirm-cancel').onclick = () => finish(false);
-    $('#confirm-ok').onclick = () => finish(true);
+    dialog.addEventListener('click', event => {
+      const btn = event.target.closest('[data-confirm]');
+      if (btn) finish(btn.dataset.confirm === '1');
+    });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+    dialog.showModal();
   });
 }
 
@@ -214,6 +257,7 @@ function renderLibrary() {
   grid.className = `record-grid ${state.density}`;
   grid.innerHTML = limited.map(cardHTML).join('');
   hydrateCovers(grid);
+  setTimeout(backfillThumbs, 60);
 
   const total = state.records.filter(isLive).length;
   $('#library-summary').textContent = rows.length === total
@@ -245,11 +289,15 @@ function renderLibrary() {
   $('#select-mode').textContent = state.selecting ? '完成' : '选择';
   $('#select-mode').classList.toggle('active', state.selecting);
 
+  // 标签跟着当前范围走：先给「当前分类/筛选结果」里用得最多的标签，再补全库标签
+  const scope = state.records.filter(isLive).filter(r => categoryMatches(r, state.category));
+  const countIn = list => tag => list.filter(r => r.tagIds.includes(tag)).length;
+  const countScoped = countIn(scope);
+  const countAll = countIn(state.records.filter(isLive));
   const tagList = state.tags.slice().sort((a, b) => {
-    const ca = state.records.filter(r => isLive(r) && r.tagIds.includes(a.id)).length;
-    const cb = state.records.filter(r => isLive(r) && r.tagIds.includes(b.id)).length;
-    return cb - ca || a.name.localeCompare(b.name, 'zh-Hans-CN');
-  }).slice(0, 12);
+    const diff = countScoped(b.id) - countScoped(a.id) || countAll(b.id) - countAll(a.id);
+    return diff || a.name.localeCompare(b.name, 'zh-Hans-CN');
+  }).filter(t => countAll(t.id) > 0 || state.activeTags.has(t.id)).slice(0, 16);
   $('#tag-chips').innerHTML = tagList.map(t => `<button class="tag-chip ${state.activeTags.has(t.id) ? 'on' : ''}" data-filter-tag="${esc(t.id)}">${esc(t.name)}</button>`).join('');
   renderQuickBar();
 }
@@ -293,21 +341,26 @@ function fillCategorySelects() {
 }
 
 function renderManage() {
-  const roots = state.categories.filter(c => !c.parentId).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-  $('#category-list').innerHTML = roots.map(parent => {
-    const children = state.categories.filter(c => c.parentId === parent.id).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-    const count = state.records.filter(r => isLive(r) && categoryMatches(r, parent.id)).length;
-    const rows = [
-      `<div class="category-row"><div><b>▰ ${esc(parent.name)}</b><small>${count} 条（含子分类）</small></div><span>
-        <button data-add-child="${esc(parent.id)}">＋子分类</button>
-        <button data-edit-category="${esc(parent.id)}">编辑</button>
-        <button data-delete-category="${esc(parent.id)}">删除</button></span></div>`,
-      ...children.map(child => `<div class="category-row child"><div><b>↳ ${esc(child.name)}</b><small>${state.records.filter(r => isLive(r) && r.categoryId === child.id).length} 条</small></div><span>
-        <button data-edit-category="${esc(child.id)}">编辑</button>
-        <button data-delete-category="${esc(child.id)}">删除</button></span></div>`),
-    ];
-    return `<div class="category-block">${rows.join('')}</div>`;
-  }).join('') || '<p class="hint">还没有分类。可以先添加一个大分类。</p>';
+  const countAll = id => state.records.filter(r => isLive(r) && categoryMatches(r, id)).length;
+  const countOwn = id => state.records.filter(r => isLive(r) && r.categoryId === id).length;
+  const rows = [];
+  const walk = (parentId, depth) => {
+    const list = state.categories.filter(c => (c.parentId || null) === (parentId || null))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    for (const c of list) {
+      rows.push(`<div class="category-row" style="--depth:${depth}">
+        <div><b>${depth ? '↳ ' : '▰ '}${esc(c.name)}</b><small>${countAll(c.id)} 条${countOwn(c.id) !== countAll(c.id) ? `（本级 ${countOwn(c.id)}）` : ''}</small></div>
+        <span>
+          <button data-add-child="${esc(c.id)}">＋子级</button>
+          <button data-quick-category="${esc(c.id)}">快捷</button>
+          <button data-edit-category="${esc(c.id)}">编辑</button>
+          <button data-delete-category="${esc(c.id)}">删除</button>
+        </span></div>`);
+      walk(c.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  $('#category-list').innerHTML = rows.length ? rows.join('') : '<p class="hint">还没有分类。可以先添加一个大分类。</p>';
 
   const groups = [...new Set(state.tags.map(t => t.group || '未分组'))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
   $('#tag-list').innerHTML = groups.map(group => `<div class="tag-group-title">${esc(group)}</div>${
@@ -431,6 +484,19 @@ function renderShortcutList() {
     </span>
   </div>`).join('') || '<p class="hint">还没有快捷入口。点右上角「＋ 添加入口」。</p>';
 }
+async function makeCategoryShortcut(categoryId) {
+  const category = catOf(categoryId);
+  if (!category) return;
+  const label = category.name;
+  if (state.shortcuts.some(s => s.kind === 'filter' && s.filter?.categoryId === categoryId)) {
+    toast('这个分类已经有快捷入口了');
+    return;
+  }
+  state.shortcuts.push({ id: uid(), label, icon: '▰', kind: 'filter', filter: { categoryId } });
+  await saveShortcuts();
+  toast(`已加「${label}」到搜索框下方`);
+}
+
 async function saveShortcuts() {
   await setMeta('shortcuts', state.shortcuts);
   renderQuickBar();
@@ -440,10 +506,72 @@ async function saveShortcuts() {
 /* ---------- 视图切换 ---------- */
 function switchView(view) {
   state.view = view;
+  document.body.dataset.view = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === `${view}-view`));
   $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.nav === view));
   if (location.hash !== `#${view}`) history.replaceState(null, '', `#${view}`);
   window.scrollTo({ top: 0 });
+}
+
+/* ---------- 头像 ---------- */
+const AVATAR_KEY = 'micang-avatar';
+function renderAvatar() {
+  const data = localStorage.getItem(AVATAR_KEY);
+  const mark = $('#brand-mark');
+  const preview = $('#avatar-preview');
+  if (mark) mark.innerHTML = data ? `<img src="${data}" alt="">` : '米';
+  if (preview) preview.innerHTML = data ? `<img src="${data}" alt="">` : '米';
+}
+async function setAvatar(file) {
+  try {
+    const url = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+    const size = 192;
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const scale = Math.max(size / img.width, size / img.height);
+    const w = img.width * scale, h = img.height * scale;
+    canvas.getContext('2d').drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+    localStorage.setItem(AVATAR_KEY, canvas.toDataURL('image/jpeg', 0.85));
+    renderAvatar();
+    toast('头像已更新');
+  } catch {
+    toast('头像读取失败，换一张试试', 3000, 'error');
+  }
+}
+
+/* ---------- 全部标签弹层 ---------- */
+function openTagDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet compact-sheet tag-sheet';
+  const groups = [...new Set(state.tags.map(t => t.group || '未分组'))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  dialog.innerHTML = `<div class="sheet-head"><div><p class="eyebrow">TAGS</p><h2>全部标签</h2></div><button class="icon-btn" data-close>×</button></div>
+    <div class="sheet-body">${groups.map(group => `<div class="tag-group-title">${esc(group)}</div><div class="tag-dialog-list">${
+      state.tags.filter(t => (t.group || '未分组') === group).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+        .map(t => `<button class="tag-chip ${state.activeTags.has(t.id) ? 'on' : ''}" data-pick-tag="${esc(t.id)}">${esc(t.name)}</button>`).join('')
+    }</div>`).join('') || '<p class="hint">还没有标签。</p>'}</div>
+    <div class="sheet-foot"><button class="ghost-btn" data-clear>清除标签筛选</button><button class="primary-btn" data-close>完成</button></div>`;
+  document.body.appendChild(dialog);
+  dialog.addEventListener('click', event => {
+    const pick = event.target.closest('[data-pick-tag]');
+    if (pick) {
+      const id = pick.dataset.pickTag;
+      state.activeTags.has(id) ? state.activeTags.delete(id) : state.activeTags.add(id);
+      pick.classList.toggle('on', state.activeTags.has(id));
+      renderLibrary();
+      return;
+    }
+    if (event.target.closest('[data-clear]')) { state.activeTags.clear(); renderLibrary(); dialog.querySelectorAll('[data-pick-tag]').forEach(b => b.classList.remove('on')); return; }
+    if (event.target.closest('[data-close]')) dialog.close();
+  });
+  dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 120));
+  dialog.showModal();
 }
 
 /* ---------- 编辑器 ---------- */
@@ -454,34 +582,146 @@ function updateTypeFields() {
   $('#links-field').classList.toggle('hidden', type === 'text');
   $('#files-label').textContent = type === 'video' ? '视频文件（可选）' : '图片 / 视频附件（可选）';
   $('#attachments').accept = type === 'video' ? 'video/*,image/*' : 'image/*,video/*';
+  const tools = $('#video-tools');
+  if (tools) {
+    tools.hidden = type !== 'video' && !state.pendingFiles.some(f => f.type.startsWith('video/'));
+  }
+  const btn = $('#video-poster');
+  if (btn) {
+    const vids = videoSourcesForEditor();
+    btn.textContent = vids.length > 1 ? `▶ 从视频取一帧（${vids.length} 个可选）` : '▶ 从视频里取一帧当封面';
+  }
 }
 
+const pendingPreview = new Map();
+function pendingUrl(file) {
+  if (!pendingPreview.has(file)) pendingPreview.set(file, URL.createObjectURL(file));
+  return pendingPreview.get(file);
+}
+function clearPendingPreview() {
+  for (const url of pendingPreview.values()) URL.revokeObjectURL(url);
+  pendingPreview.clear();
+}
 function renderEditorAssets() {
   const record = state.editing;
   const saved = (record?.assetIds || []).filter(id => !state.removedAssetIds.has(id)).map(assetOf).filter(Boolean);
   const pending = state.pendingFiles;
   const html = [
-    ...saved.map((a, i) => {
+    ...saved.map(a => {
       const isCover = state.pendingCoverIndex === null && record.coverAssetId === a.id;
-      return `<div class="asset-thumb">
-        ${a.hasThumb || a.mime.startsWith('image/') ? `<img data-cover="${esc(a.id)}" alt="">` : `<div class="file-placeholder">${a.mime.startsWith('video/') ? '▶' : '▧'}</div>`}
+      return `<figure class="asset-thumb ${isCover ? 'is-cover' : ''}">
+        ${a.hasThumb || a.mime.startsWith('image/') ? `<img data-cover="${esc(a.id)}" alt="">` : `<div class="file-placeholder">${a.mime.startsWith('video/') ? '▶' : '▧'}<small>取封面中…</small></div>`}
         <button type="button" class="rm" data-remove-asset="${esc(a.id)}" aria-label="移除">×</button>
-        <button type="button" class="cover-pick ${isCover ? 'on' : ''}" data-set-cover="${esc(a.id)}">${isCover ? '封面' : '设封面'}</button>
-        <small>${esc(a.name)}</small>
-      </div>`;
+        <figcaption>${esc(a.name)}</figcaption>
+        <button type="button" class="cover-pick ${isCover ? 'on' : ''}" data-set-cover="${esc(a.id)}">${isCover ? '当前封面' : '设为封面'}</button>
+      </figure>`;
     }),
     ...pending.map((f, i) => {
       const isCover = state.pendingCoverIndex === i;
-      return `<div class="asset-thumb">
-        <div class="file-placeholder">${f.type.startsWith('video/') ? '▶' : f.type.startsWith('image/') ? '▧' : '▤'}</div>
+      const url = f.type.startsWith('image/') ? pendingUrl(f) : '';
+      return `<figure class="asset-thumb ${isCover ? 'is-cover' : ''}">
+        ${url ? `<img src="${url}" alt="">` : `<div class="file-placeholder">${f.type.startsWith('video/') ? '▶' : '▤'}<small>${f.type.startsWith('video/') ? '待保存后取封面' : '文件'}</small></div>`}
         <button type="button" class="rm" data-remove-pending="${i}" aria-label="移除">×</button>
-        <button type="button" class="cover-pick ${isCover ? 'on' : ''}" data-set-pending-cover="${i}">${isCover ? '封面' : '设封面'}</button>
-        <small>${esc(f.name)}</small>
-      </div>`;
+        <figcaption>${esc(f.name)}</figcaption>
+        <button type="button" class="cover-pick ${isCover ? 'on' : ''}" data-set-pending-cover="${i}">${isCover ? '当前封面' : '设为封面'}</button>
+      </figure>`;
     }),
   ].join('');
-  $('#existing-assets').innerHTML = html;
+  $('#existing-assets').innerHTML = html || '<p class="hint">还没有添加文件。点上面的方框选择图片或视频。</p>';
   hydrateCovers($('#existing-assets'));
+}
+
+const posterEdits = new Map();
+function videoSourcesForEditor() {
+  const record = state.editing;
+  const saved = (record?.assetIds || []).map(assetOf).filter(a => a && a.mime.startsWith('video/'));
+  return [
+    ...saved.map(a => ({ key: `asset:${a.id}`, name: a.name, asset: a })),
+    ...state.pendingFiles.map((f, i) => f.type.startsWith('video/') ? { key: `pending:${i}`, name: f.name, file: f } : null).filter(Boolean),
+  ];
+}
+async function openPosterDialog(kind, key) {
+  const list = videoSourcesForEditor();
+  const target = list.find(x => x.key === key) || list[0];
+  if (!target) { toast('没有可截取的视频', 2600, 'error'); return; }
+  const blob = target.asset ? await getBlob(target.asset.id) : target.file;
+  if (!blob) { toast('视频文件读不到', 2600, 'error'); return; }
+  const url = URL.createObjectURL(blob);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet compact-sheet poster-sheet';
+  dialog.innerHTML = `<div class="sheet-head"><div><p class="eyebrow">COVER</p><h2>取一帧当封面</h2></div><button class="icon-btn" data-close>×</button></div>
+    <div class="sheet-body">
+      <video id="poster-video" src="${url}" playsinline muted preload="metadata"></video>
+      <input id="poster-time" type="range" min="0" max="0" step="0.1" value="0">
+      <p class="hint" id="poster-time-label">— / —</p>
+      <div class="compact-actions">
+        <button class="ghost-btn" data-save-image="1">另存这一帧为图片</button>
+        <button class="primary-btn" data-confirm="1">设为封面</button>
+      </div>
+    </div>`;
+  document.body.appendChild(dialog);
+  const video = dialog.querySelector('#poster-video');
+  const range = dialog.querySelector('#poster-time');
+  const label = dialog.querySelector('#poster-time-label');
+  const fmt = t => `${t.toFixed(1)} 秒`;
+  video.addEventListener('loadedmetadata', () => {
+    range.max = String(Math.max(0.1, video.duration || 0));
+    range.value = String(Math.min(1, (video.duration || 2) * 0.1));
+    label.textContent = `${fmt(Number(range.value))} / ${fmt(video.duration || 0)}`;
+    video.currentTime = Number(range.value);
+  });
+  range.addEventListener('input', () => {
+    video.currentTime = Number(range.value);
+    label.textContent = `${fmt(Number(range.value))} / ${fmt(video.duration || 0)}`;
+  });
+  const grab = () => new Promise(resolve => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(960, video.videoWidth || 960);
+      canvas.height = Math.max(1, Math.round(canvas.width * (video.videoHeight || 540) / (video.videoWidth || 960)));
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(resolve, 'image/jpeg', 0.85);
+    } catch { resolve(null); }
+  });
+  dialog.addEventListener('click', async event => {
+    if (event.target.closest('[data-close]')) { dialog.close(); return; }
+    const asImage = event.target.closest('[data-save-image]');
+    const asCover = event.target.closest('[data-confirm]');
+    if (!asImage && !asCover) return;
+    const frame = await grab();
+    if (!frame) { toast('这一帧取不到，换个时间点', 3000, 'error'); return; }
+    if (asCover) {
+      posterEdits.set(target.key, frame);
+      state.editing.coverAssetId = target.key.startsWith('asset:') ? target.key.slice(6) : state.editing.coverAssetId;
+      if (target.key.startsWith('pending:')) state.pendingCoverIndex = Number(target.key.split(':')[1]);
+      const meta = target.asset && state.assets.find(a => a.id === target.asset.id);
+      if (meta) {
+        await putBlob(`poster:${meta.id}`, frame);
+        meta.hasThumb = true;
+        await put('assets', meta);
+        thumbUrls.delete(meta.id); fullUrls.delete(meta.id);
+        state.editing.coverAssetId = meta.id;
+        hydrateCovers();
+      }
+      renderEditorAssets();
+      toast('封面已设置');
+      dialog.close();
+      return;
+    }
+    // 另存为图片：作为普通图片附件加入这条收藏
+    const id = uid();
+    const meta = normalizeAsset({ id, name: `封面-${(target.name || '视频').replace(/\.[^.]+$/, '')}.jpg`, mime: 'image/jpeg', size: frame.size, width: null, height: null, hasThumb: true, createdAt: now() });
+    await putBlob(id, frame);
+    await putBlob(`thumb:${id}`, frame);
+    await put('assets', meta);
+    state.assets.push(meta);
+    state.editing.assetIds = [...(state.editing.assetIds || []), id];
+    renderEditorAssets();
+    toast('这一帧已存为图片');
+    dialog.close();
+  });
+  dialog.addEventListener('close', () => setTimeout(() => { URL.revokeObjectURL(url); dialog.remove(); }, 120));
+  dialog.showModal();
 }
 
 function openEditor(record = null) {
@@ -489,6 +729,7 @@ function openEditor(record = null) {
   state.pendingFiles = [];
   state.pendingCoverIndex = null;
   state.removedAssetIds = new Set();
+  clearPendingPreview();
   const r = state.editing;
   const c = r.content || {};
   $('#editor-title').textContent = record ? '编辑收藏' : '新增收藏';
@@ -512,8 +753,12 @@ function openEditor(record = null) {
   $('#video-count').value = c.videoCount ?? '';
   $('#quantity-note').value = c.quantityNote || '';
   $('#subjects').value = (c.subjects || []).join(', ');
+  $('#clip-start').value = c.previewClip?.start ?? '';
+  $('#clip-end').value = c.previewClip?.end ?? '';
   $(`input[name="type"][value="${r.type}"]`).checked = true;
   updateTypeFields();
+  const more = $('.more-fields');
+  if (more) more.open = true;
   renderEditorAssets();
   $('#save-record').disabled = false;
   $('#save-record').textContent = '保存收藏';
@@ -586,6 +831,11 @@ async function saveEditor(event) {
     $('#title').focus();
     return;
   }
+  const duplicates = findDuplicates(record, title);
+  if (duplicates.length) {
+    const names = duplicates.map(r => `「${r.title}」`).join('、');
+    if (!await askConfirm(`好像已经存过类似的：${names}。\n继续保存会多出一条，确定吗？`, '仍然保存')) return;
+  }
   const saveBtn = $('#save-record');
   saveBtn.disabled = true;
 
@@ -603,6 +853,12 @@ async function saveEditor(event) {
     quantityNote: $('#quantity-note').value.trim(),
     subjects: $('#subjects').value.split(/[,，]/).map(x => x.trim()).filter(Boolean),
     textContent: $('#text-content').value,
+    previewClip: (() => {
+      const start = Number($('#clip-start').value);
+      const end = Number($('#clip-end').value);
+      if (!Number.isFinite(start) && !Number.isFinite(end)) return null;
+      return { start: Number.isFinite(start) ? start : 0, end: Number.isFinite(end) ? end : null };
+    })(),
   };
 
   const tagNames = normalizeTagList($('#tags').value);
@@ -642,7 +898,9 @@ async function saveEditor(event) {
           size: file.size, width, height, hasThumb: Boolean(thumb), createdAt: now(),
         });
         await putBlob(id, file);
-        if (thumb) await putBlob(`thumb:${id}`, thumb);
+        const poster = posterEdits.get(`pending:${i}`);
+        if (poster) { await putBlob(`poster:${id}`, poster); meta.hasThumb = true; }
+        if (thumb && !poster) await putBlob(`thumb:${id}`, thumb);
         await put('assets', meta);
         added.push(id);
       } catch (error) {
@@ -684,6 +942,22 @@ async function saveEditor(event) {
   await refresh();
   toast('已保存');
 }
+
+function findDuplicates(record, title) {
+  const live = state.records.filter(r => isLive(r) && r.id !== record.id);
+  const normalized = title.trim().toLowerCase();
+  const pendingNames = new Set(state.pendingFiles.map(f => `${f.name}:${f.size}`));
+  return live.filter(r => {
+    if ((r.title || '').trim().toLowerCase() === normalized) return true;
+    const links = new Set((r.links || []));
+    if ((record.links || []).some(l => links.has(l))) return true;
+    return (r.assetIds || []).some(id => {
+      const a = assetOf(id);
+      return a && pendingNames.has(`${a.name}:${a.size}`);
+    });
+  }).slice(0, 3);
+}
+
 
 /* ---------- 详情 ---------- */
 let viewerItems = [];
@@ -838,10 +1112,7 @@ function dialogForm({ title, description = '', fields, submitText = '保存' }) 
 }
 
 async function addCategory(parentId = null, id = null) {
-  if (parentId) {
-    const parent = catOf(parentId);
-    if (!parent || parent.parentId) { toast('目前最多两级分类'); return; }
-  }
+  if (parentId && !catOf(parentId)) { toast('上级分类不存在'); return; }
   const old = id ? catOf(id) : null;
   const values = await dialogForm({
     title: old ? '编辑分类' : parentId ? '添加子分类' : '添加分类',
@@ -866,7 +1137,7 @@ async function deleteCategory(id) {
   if (!category) return;
   const children = state.categories.filter(c => c.parentId === id);
   if (children.length) {
-    if (!await askConfirm(`删除一级分类「${category.name}」？\n${children.length} 个子分类会提升为一级分类，子分类里的收藏会保留；直接属于「${category.name}」的收藏会变为未分类。`)) return;
+    if (!await askConfirm(`删除分类「${category.name}」？\n${children.length} 个下一级分类会上移一层，子分类里的收藏会保留；直接属于「${category.name}」的收藏会变为未分类。`)) return;
     for (const child of children) {
       await put('categories', { ...child, parentId: null, updatedAt: now() });
     }
@@ -1170,7 +1441,7 @@ function showDoc(id) {
 async function downloadCurrentDoc() {
   const section = DOC_SECTIONS.find(s => s.id === currentDocId) || DOC_SECTIONS[0];
   const blob = new Blob([docAsMarkdown(section)], { type: 'text/markdown;charset=utf-8' });
-  downloadBlob(blob, `拾藏-${section.title}.md`);
+  downloadBlob(blob, `米仓-${section.title}.md`);
   toast('说明已下载');
 }
 
@@ -1196,7 +1467,7 @@ async function collectDiagnostics() {
 async function exportDiagnostics() {
   const data = await collectDiagnostics();
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  downloadBlob(blob, `拾藏诊断-${today()}.json`);
+  downloadBlob(blob, `米仓诊断-${today()}.json`);
   toast('诊断信息已导出');
 }
 async function repairCache() {
@@ -1277,6 +1548,19 @@ function bindEvents() {
   $('#status-filter').onchange = e => { state.status = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
   $('#rights-filter').onchange = e => { state.rights = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
   $('#sort').onchange = e => { state.sort = e.target.value; state.page = 1; state.activeShortcut = ''; renderLibrary(); };
+  $('#save-filter-shortcut').onclick = async () => {
+    const filter = {};
+    if (state.type !== 'all') filter.type = state.type;
+    if (state.status) filter.status = state.status;
+    if (state.rights) filter.rights = state.rights;
+    if (state.category) filter.categoryId = state.category;
+    if (state.sort !== 'updated') filter.sort = state.sort;
+    if (!Object.keys(filter).length) { toast('当前没有可保存的筛选条件'); return; }
+    const label = state.category ? categoryPath(catOf(state.category)) : [filter.type && TYPES[filter.type]?.short, filter.status && STATUS.find(x => x[0] === filter.status)?.[1]].filter(Boolean).join(' · ') || '自定义筛选';
+    state.shortcuts.push({ id: uid(), label, icon: '◆', kind: 'filter', filter });
+    await saveShortcuts();
+    toast(`已存为快捷入口「${label}」`);
+  };
   $('#reset-filters').onclick = () => {
     state.category = ''; state.status = ''; state.rights = ''; state.type = 'all'; state.sort = 'updated';
     state.activeTags = new Set(); state.search = ''; state.page = 1; state.activeShortcut = '';
@@ -1349,6 +1633,16 @@ function bindEvents() {
 
   // 新增
   $('#quick-add').onclick = () => openEditor();
+  $('#fab-add').onclick = () => openEditor();
+  $('#video-poster').onclick = () => {
+    const list = videoSourcesForEditor();
+    if (!list.length) { toast('先选一个视频文件', 2600, 'error'); return; }
+    openPosterDialog(list[0].key.startsWith('asset:') ? 'asset' : 'pending', list[0].key);
+  };
+  $('#all-tags').onclick = openTagDialog;
+  $('#pick-avatar').onclick = () => $('#avatar-file').click();
+  $('#avatar-file').onchange = event => { if (event.target.files[0]) setAvatar(event.target.files[0]); event.target.value = ''; };
+  $('#clear-avatar').onclick = () => { localStorage.removeItem(AVATAR_KEY); renderAvatar(); toast('已恢复默认头像'); };
   $('#add-record').onclick = () => openEditor();
 
   // 编辑器
@@ -1358,6 +1652,7 @@ function bindEvents() {
   $('#attachments').onchange = event => {
     state.pendingFiles.push(...[...event.target.files]);
     event.target.value = '';
+    updateTypeFields();
     renderEditorAssets();
   };
   $('#existing-assets').addEventListener('click', event => {
@@ -1452,9 +1747,11 @@ function bindEvents() {
     const add = event.target.closest('[data-add-child]');
     const edit = event.target.closest('[data-edit-category]');
     const del = event.target.closest('[data-delete-category]');
+    const quick = event.target.closest('[data-quick-category]');
     if (add) addCategory(add.dataset.addChild);
     if (edit) addCategory(null, edit.dataset.editCategory);
     if (del) deleteCategory(del.dataset.deleteCategory);
+    if (quick) makeCategoryShortcut(quick.dataset.quickCategory);
   });
   $('#tag-list').addEventListener('click', event => {
     const edit = event.target.closest('[data-edit-tag]');
@@ -1496,7 +1793,7 @@ function bindEvents() {
       toast('已开始保存，请留意浏览器的下载提示');
     }
     if (event.target.id === 'share-parts') {
-      if (!await shareFiles(state.exportParts, '拾藏备份')) toast('当前浏览器不支持系统分享', 3500, 'error');
+      if (!await shareFiles(state.exportParts, '米仓备份')) toast('当前浏览器不支持系统分享', 3500, 'error');
     }
   });
   $('#import-backup').onclick = () => $('#import-file').click();
@@ -1537,7 +1834,7 @@ function bindEvents() {
     }
   });
   $('#wipe-data').onclick = async () => {
-    if (!await askConfirm('危险操作：会删除当前浏览器中拾藏的全部收藏、附件、分类和标签。建议先导出备份。继续？')) return;
+    if (!await askConfirm('危险操作：会删除当前浏览器中米仓的全部收藏、附件、分类和标签。建议先导出备份。继续？')) return;
     if (!await askConfirm('最后确认：清空后无法从本机恢复。你确定要继续吗？')) return;
     for (const store of ['records', 'assets', 'categories', 'tags', 'meta', 'blobs']) await clearStore(store);
     state.selected.clear();
@@ -1585,7 +1882,7 @@ function bindEvents() {
   $$('.close-help').forEach(b => b.onclick = () => $('#help-dialog').close());
   $('#close-help-btn').onclick = () => $('#help-dialog').close();
   $('#download-docs').onclick = () => {
-    downloadBlob(new Blob([allDocsMarkdown()], { type: 'text/markdown;charset=utf-8' }), '拾藏-全部说明.md');
+    downloadBlob(new Blob([allDocsMarkdown()], { type: 'text/markdown;charset=utf-8' }), '米仓-全部说明.md');
     toast('说明已下载');
   };
   $('#check-update').onclick = async () => {
@@ -1695,7 +1992,7 @@ function showUpdateBanner() {
   const banner = document.createElement('div');
   banner.id = 'update-banner';
   banner.className = 'update-banner';
-  banner.innerHTML = '<span>拾藏有新版本可用</span><button id="update-now">刷新</button><button id="update-later" aria-label="稍后">×</button>';
+  banner.innerHTML = '<span>米仓有新版本可用</span><button id="update-now">刷新</button><button id="update-later" aria-label="稍后">×</button>';
   document.body.append(banner);
   $('#update-now').onclick = () => {
     window.__pendingSwUpdate = true;
@@ -1726,6 +2023,9 @@ function showFatal(error) {
 }
 
 async function boot() {
+  document.body.dataset.view = 'library';
+  if (/\.netlify\.app$/i.test(location.hostname)) document.body.classList.add('has-netlify-badge');
+  renderAvatar();
   applySettings();
   bindTheme();
   fillStaticOptions();
