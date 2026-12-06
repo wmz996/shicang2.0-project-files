@@ -64,6 +64,19 @@ export async function exportBackupToOPFS(onProgress=()=>{}){
   }
 }
 
+export async function findBackupVolumeManifest(files){
+  for(const file of [...files]){
+    if(file.size>1024*1024)continue;
+    const name=String(file.name||'').toLowerCase();
+    if(!name.endsWith('.json')&&!name.includes('manifest')&&!String(file.type||'').includes('json'))continue;
+    try{
+      const value=JSON.parse(await file.text());
+      if(value?.format==='micang-backup-volumes'&&value?.archiveFormat==='micang-backup'&&value?.archiveVersion===3)return file;
+    }catch{}
+  }
+  return null;
+}
+
 async function verifyFileHash(file,expected,onProgress=()=>{}){
   const hash=new Sha256(),reader=file.stream().getReader();let done=0;
   try{while(true){const part=await reader.read();if(part.done)break;hash.update(part.value);done+=part.value.byteLength;onProgress(done,file.size);}}
@@ -75,7 +88,7 @@ async function verifyFileHash(file,expected,onProgress=()=>{}){
 
 /** Validate sidecar, file order, exact sizes and SHA-256 before opening the archive. */
 export async function prepareBackupVolumes(files,onProgress=()=>{}){
-  const list=[...files],manifestFile=list.find(file=>file.name.endsWith('.manifest.json'));
+  const list=[...files],manifestFile=await findBackupVolumeManifest(list);
   if(!manifestFile)throw new Error('缺少分卷清单文件（.manifest.json）');
   const sidecar=JSON.parse(await manifestFile.text());
   if(sidecar.format!=='micang-backup-volumes'||sidecar.formatVersion!==1||sidecar.archiveFormat!=='micang-backup'||sidecar.archiveVersion!==3)throw new Error('分卷清单格式或版本不受支持');
