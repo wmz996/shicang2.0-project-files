@@ -87,4 +87,4 @@ async function reconcile(incoming,report){
 }
 
 export async function commitPreparedImport(prepared){await commitImport(prepared.bundle);}
-export async function checkIntegrity(){const [records,assets]=await Promise.all([getAll('records'),getAll('assets')]);const ids=new Set(assets.map(a=>a.id));const missing=[];for(const r of records){for(const id of r.assetIds||[])if(!ids.has(id))missing.push({record:r.title,assetId:id});}return {records:records.length,assets:assets.length,missing};}
+export async function checkIntegrity(){const [records,assets]=await Promise.all([getAll('records'),getAll('assets')]);const ids=new Set(assets.map(a=>a.id));const missing=[];for(const r of records){for(const id of r.assetIds||[])if(!ids.has(id))missing.push({record:r.title,assetId:id});}for(const a of assets)if(a.thumbnailAssetId&&!ids.has(a.thumbnailAssetId))missing.push({asset:a.name,thumbnailAssetId:a.thumbnailAssetId});return {records:records.length,assets:assets.length,missing};}
