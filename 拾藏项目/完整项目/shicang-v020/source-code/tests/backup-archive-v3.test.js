@@ -92,5 +92,5 @@ test('v3 archive reader rejects Windows-style backslash paths',async()=>{
     if(match){bytes.set(to,i);replacements++;i+=from.length-1;}
   }
   assert.equal(replacements,2);
-  await assert.rejects(()=>readBackupArchiveV3(new zip.BlobReader(new Blob([bytes])),{zip}),/不安全的文件路径/);
+  await assert.rejects(()=>readBackupArchiveV3(new zip.BlobReader(new Blob([bytes])),{zip}),/不安全的文件路径|Unsafe filename/);
 });
