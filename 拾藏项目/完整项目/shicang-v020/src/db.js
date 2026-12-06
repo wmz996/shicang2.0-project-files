@@ -50,7 +50,7 @@ export async function initDB() {
     const saved=localStorage.getItem(ACTIVE_DB_KEY);
     if(saved&&/^(micang_library|micang_import_[a-z0-9-]+)$/.test(saved))selected=saved;
   } catch {}
-  db=await openDatabase(selected);activeDbName=selected;
+  db?.close();db=await openDatabase(selected);activeDbName=selected;
   db.onversionchange=()=>db.close();
   return db;
 }
