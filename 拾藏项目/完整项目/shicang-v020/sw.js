@@ -1,4 +1,4 @@
-const CACHE='micang-static-v3-feedback-2';
+const CACHE='micang-static-v3-feedback-3';
 const CORE=['./','./index.html','./styles.css','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./src/app.js','./src/db.js','./src/model.js','./src/backup.js','./src/services/library-query.js','./src/services/backup-validation.js','./src/services/backup-archive-v3.js','./src/services/backup-opfs.js','./src/services/sha256.js','./vendor/zip-native.min.js'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)));self.skipWaiting();});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
