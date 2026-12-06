@@ -150,7 +150,7 @@ export async function commitImport(bundle) {
 
 export async function removeUnreferencedAssets() {
   const [records,assets]=await Promise.all([getAll('records'),getAll('assets')]);
-  const used=new Set(records.flatMap(r=>[...(r.assetIds||[]),r.coverAssetId].filter(Boolean)));
+  const used=new Set(records.flatMap(r=>[...(r.assetIds||[]),r.coverAssetId].filter(Boolean)));for(const a of assets)if(used.has(a.id)&&a.thumbnailAssetId)used.add(a.thumbnailAssetId);
   const orphanIds=assets.filter(a=>!used.has(a.id)).map(a=>a.id);
   if(orphanIds.length){const tx=db.transaction('assets','readwrite'),os=tx.objectStore('assets');orphanIds.forEach(id=>os.delete(id));await transactionDone(tx);}
   return orphanIds.length;
