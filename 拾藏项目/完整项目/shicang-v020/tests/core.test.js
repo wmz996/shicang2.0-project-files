@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeRecord, normalizeCategory, normalizeTag, safeHttpUrl, TYPES, categoryPath, categoryDescendantIds, canMoveCategory } from '../src/model.js';
+import { normalizeRecord, normalizeCategory, normalizeTag, normalizeFieldDefinition, normalizeSavedView, safeHttpUrl, TYPES, categoryPath, categoryDescendantIds, canMoveCategory } from '../src/model.js';
 import { zipStore, unzip } from '../src/backup.js';
+import { queryLibrary } from '../src/services/library-query.js';
 
 globalThis.window = globalThis;
 
@@ -12,7 +13,9 @@ test('record normalization keeps stable id and valid type', () => {
   assert.equal(r.type, 'image');
   assert.deepEqual(r.links, ['https://example.com/']);
   assert.deepEqual(r.tagIds, ['a']);
-  assert.equal(r.schemaVersion, 2);
+  assert.equal(r.schemaVersion, 3);
+  assert.equal(r.revision, 1);
+  assert.deepEqual(r.customFields, {});
 });
 
 test('unsupported type is normalized to web and unsafe protocols are rejected', () => {
@@ -69,4 +72,44 @@ test('category helpers tolerate malformed parent cycles', () => {
   assert.ok(categoryPath(malformed,'x').includes('X'));
   assert.equal(categoryDescendantIds(malformed,'x').size,2);
   assert.equal(canMoveCategory(malformed,'x','y'),false);
+});
+
+test('legacy v2 records normalize into the v3 model without losing core fields', () => {
+  const legacy = normalizeRecord({
+    id:'legacy-1',type:'image',title:'旧数据',author:'作者',
+    assetIds:['asset-1'],content:{series:'旧作品',rating:4,status:'archived'}
+  });
+  assert.equal(legacy.id,'legacy-1');
+  assert.equal(legacy.title,'旧数据');
+  assert.equal(legacy.content.series,'旧作品');
+  assert.equal(legacy.content.rating,4);
+  assert.equal(legacy.coverAssetId,'asset-1');
+  assert.equal(legacy.schemaVersion,3);
+  assert.deepEqual(legacy.customFields,{});
+});
+
+test('custom field definitions and saved views normalize to portable structures', () => {
+  const field=normalizeFieldDefinition({key:'creator-name',label:'创作者',type:'text'});
+  assert.equal(field.key,'creator-name');
+  assert.equal(field.enabled,true);
+  const view=normalizeSavedView({name:'待整理',slot:2,filters:{status:'triage',tagIds:['t1']}});
+  assert.equal(view.slot,2);
+  assert.equal(view.filters.status,'triage');
+  assert.deepEqual(view.filters.tagIds,['t1']);
+  assert.equal(normalizeSavedView({slot:99}).slot,5);
+});
+
+test('library query service combines filters and searches custom fields', () => {
+  const categories=[
+    {id:'root',name:'收藏',parentId:null},
+    {id:'images',name:'图片',parentId:'root'},
+    {id:'photo',name:'摄影',parentId:'images'}
+  ];
+  const rows=[
+    normalizeRecord({id:'a',type:'image',title:'街拍',categoryId:'photo',tagIds:['t'],content:{status:'triage',rights:'unmarked'},customFields:{camera:'Leica'}}),
+    normalizeRecord({id:'b',type:'video',title:'旅行',categoryId:'root',tagIds:['t'],content:{status:'archived'}}),
+    normalizeRecord({id:'c',type:'image',title:'已删除',categoryId:'photo',deletedAt:'2026-01-01'})
+  ];
+  const result=queryLibrary(rows,{type:'image',categoryId:'images',tagIds:['t'],query:'leica',sort:'title'},categories,[{id:'t',name:'摄影'}]);
+  assert.deepEqual(result.map(r=>r.id),['a']);
 });
