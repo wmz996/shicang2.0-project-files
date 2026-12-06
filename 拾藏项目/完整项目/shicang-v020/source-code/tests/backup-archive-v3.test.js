@@ -94,3 +94,16 @@ test('v3 archive reader rejects Windows-style backslash paths',async()=>{
   assert.equal(replacements,2);
   await assert.rejects(()=>readBackupArchiveV3(new zip.BlobReader(new Blob([bytes])),{zip}),/不安全的文件路径|Unsafe filename/);
 });
+
+test('v3 archive round-trips thumbnail as an independent linked asset',async()=>{
+  const data=bundle();
+  data.assets[0].thumbnailAssetId='thumb-asset';
+  data.assets.push({id:'thumb-asset',name:'sample.mp4.thumbnail.jpg',mime:'image/jpeg',size:5,blob:new Blob(['thumb'])});
+  const output=new zip.BlobWriter('application/zip');
+  const archive=await writeBackupArchiveV3(data,{zip,writer:output});
+  const restored=await readBackupArchiveV3(new zip.BlobReader(archive),{zip});
+  const original=restored.bundle.assets.find(x=>x.id==='a1');
+  const thumbnail=restored.bundle.assets.find(x=>x.id==='thumb-asset');
+  assert.equal(original.thumbnailAssetId,'thumb-asset');
+  assert.equal(await thumbnail.blob.text(),'thumb');
+});
