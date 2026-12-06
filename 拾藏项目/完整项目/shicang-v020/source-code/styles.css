@@ -21,3 +21,12 @@
 .saved-view-run:not(.configured){color:var(--muted);border-style:dashed}
 .saved-view-edit{padding:6px;font-size:14px;color:var(--muted)}
 .detail-video-placeholder{margin:0 0 14px;min-height:140px}
+
+.custom-fields-panel{margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.custom-fields-panel h3{margin:0 0 10px;font-size:14px}
+.custom-field-row{margin:8px 0}
+.field-definition-row{align-items:center}
+.field-definition-row>div{min-width:0;display:grid;gap:3px}
+.field-definition-row small{color:var(--muted);font-size:11px}
+.field-definition-row>span{display:flex;gap:4px;flex-wrap:wrap}
+.field-definition-row button{font-size:11px;padding:5px 7px}
