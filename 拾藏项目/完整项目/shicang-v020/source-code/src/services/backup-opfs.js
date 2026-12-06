@@ -66,17 +66,15 @@ export async function exportBackupToOPFS(onProgress=()=>{}){
 
 export async function findBackupVolumeManifest(files){
   for(const file of [...files]){
+    // Android document providers may rewrite extensions and MIME types; inspect small files by content.
     if(file.size>1024*1024)continue;
-    const name=String(file.name||'').toLowerCase();
-    if(!name.endsWith('.json')&&!name.includes('manifest')&&!String(file.type||'').includes('json'))continue;
     try{
       const value=JSON.parse(await file.text());
-      if(value?.format==='micang-backup-volumes'&&value?.archiveFormat==='micang-backup'&&value?.archiveVersion===3)return file;
+      if(value?.format==='micang-backup-volumes'&&value?.archiveFormat==='micang-backup'&&value?.archiveVersion===3&&Array.isArray(value.volumes))return file;
     }catch{}
   }
   return null;
 }
-
 async function verifyFileHash(file,expected,onProgress=()=>{}){
   const hash=new Sha256(),reader=file.stream().getReader();let done=0;
   try{while(true){const part=await reader.read();if(part.done)break;hash.update(part.value);done+=part.value.byteLength;onProgress(done,file.size);}}
