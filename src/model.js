@@ -1,5 +1,5 @@
 // 米仓 4.0 · 数据模型与通用工具
-export const APP_VERSION = '4.4.0';
+export const APP_VERSION = '4.5.0';
 export const FORMAT_VERSION = 4;
 export const DB_NAME = 'shicang_library';
 

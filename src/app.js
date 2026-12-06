@@ -12,6 +12,7 @@ import {
   exportBackup, exportRecords, exportJson, prepareImport, commitPreparedImport,
   checkIntegrity, repairIntegrity, lastBackupInfo, PART_SIZES,
 } from './backup.js';
+import { snapshotInfo, restoreSnapshot, dropSnapshot } from './safety.js';
 import { DOC_SECTIONS, docAsMarkdown, allDocsMarkdown } from './docs.js';
 import { sha256, buildZip } from './zip.js';
 import {
@@ -28,7 +29,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 
 const APP_URL = 'https://wmz996.github.io/shicang2.0-project-files/';
 const REPO_URL = 'https://github.com/wmz996/shicang2.0-project-files';
-const RELEASE_URL = `${REPO_URL}/releases/tag/v4.4.0`;
+const RELEASE_URL = `${REPO_URL}/releases/tag/v4.5.0`;
 const PAGE_SIZE = 48;
 const DEFAULT_SHORTCUTS = [
   { id: 'sc-all', label: '全部', icon: '▦', kind: 'filter', filter: {} },
@@ -576,16 +577,21 @@ function allFieldNames() {
   }
   return [...names];
 }
-function filterFieldOptions() {
-  const seen = new Map();
-  for (const name of allFieldNames()) seen.set(JSON.stringify([name, '*']), `字段：${name}（有值即可）`);
+// 自定义字段筛选拆成「先选字段名，再选值」两步。
+// 原来把字段名和值拼成一条长列表，字段一多就要翻半天，组合数量还会爆炸。
+function fieldValuesOf(name) {
+  const seen = new Set();
   for (const r of state.records.filter(isLive)) {
     for (const f of r.fields || []) {
-      if (!f.name || !f.value) continue;
-      seen.set(JSON.stringify([f.name, f.value]), `${f.name}：${f.value.length > 16 ? `${f.value.slice(0, 16)}…` : f.value}`);
+      if (f.name === name && f.value) seen.add(f.value);
     }
   }
-  return [...seen.entries()].slice(0, 160).map(([value, label]) => [value, label]);
+  return [...seen].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')).slice(0, 200);
+}
+// 某个筛选格已经选了哪个字段名（新格式是「名字\u0000值」，旧格式是 JSON 数组）
+function fieldNameOfSlot(groupIndex) {
+  const parsed = parseFieldValue(slotValueAt(groupIndex));
+  return parsed && parsed.name ? parsed.name : '';
 }
 
 /* ---------- 筛选格：同维度可以放多个，各自独立取值 ---------- */
@@ -650,6 +656,8 @@ function recordHasFieldValue(record, raw) {
   return (record.fields || []).some(f => f.name === parsed.name
     && (parsed.value === '*' ? Boolean(f.value) : f.value === parsed.value));
 }
+// 字段筛选值统一用 JSON 数组存：字段名里可能有分隔符，而 NUL 经过 innerHTML 会被浏览器改成 U+FFFD。
+function encodeFieldValue(name, value) { return JSON.stringify([name, String(value)]); }
 function fieldValueLabel(raw) {
   const parsed = parseFieldValue(raw);
   if (!parsed) return '自定义字段';
@@ -720,11 +728,29 @@ function filterGroupControl(key, groupIndex) {
     return `<label class="filter-field">${head}${select(options, '不限星级')}</label>`;
   }
   if (key === 'field') {
-    const options = filterFieldOptions();
-    return `<label class="filter-field">${head}${select(options, options.length ? '所有字段值' : '还没有自定义字段')}</label>`;
+    const parsed = parseFieldValue(current) || { name: '', value: '' };
+    const names = allFieldNames();
+    const nameSelect = `<select data-filter-field-name="${groupIndex}" aria-label="字段名">${['', ...names].map(n => `<option value="${esc(n)}" ${parsed.name === n ? 'selected' : ''}>${esc(n || '选择字段')}</option>`).join('')}</select>`;
+    let valuesHtml = '<option value="">先选左边的字段</option>';
+    if (parsed.name) {
+      const star = encodeFieldValue(parsed.name, '*');
+      const options = fieldValuesOf(parsed.name).map(v => [String(v), String(v).length > 24 ? `${String(v).slice(0, 24)}…` : String(v)]);
+      const encoded = v => encodeFieldValue(parsed.name, v);
+      valuesHtml = `<option value="">所有值</option><option value="${esc(star)}" ${current === star ? 'selected' : ''}>有值即可</option>`
+        + options.map(([v, text]) => `<option value="${esc(encoded(v))}" ${current === encoded(v) ? 'selected' : ''}>${esc(text)}</option>`).join('');
+    }
+    return `<label class="filter-field filter-field-pair">${head}${nameSelect}<select data-filter-key="field" data-filter-slot="${groupIndex}">${valuesHtml}</select></label>`;
   }
   const tags = state.tags.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-  return `<label class="filter-field">${head}${select(tags.map(t => [t.id, t.group && t.group !== '未分组' ? `${t.group} / ${t.name}` : t.name]), state.activeTags.size > 1 ? `已选 ${state.activeTags.size} 个` : '所有标签')}</label>`;
+  // 标签按组用 optgroup 分隔：组多、标签多的时候不用从头翻到尾。
+  const byGroup = new Map();
+  for (const t of tags) {
+    const group = t.group && t.group !== '未分组' ? t.group : '未分组';
+    if (!byGroup.has(group)) byGroup.set(group, []);
+    byGroup.get(group).push(t);
+  }
+  const tagOptions = [...byGroup.entries()].map(([group, list]) => `<optgroup label="${esc(group)}">${list.map(t => `<option value="${esc(t.id)}" ${current === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('');
+  return `<label class="filter-field">${head}<select data-filter-key="tag" data-filter-slot="${groupIndex}"><option value="" ${current === '' ? 'selected' : ''}>${esc(state.activeTags.size > 1 ? `已选 ${state.activeTags.size} 个` : '所有标签')}</option>${tagOptions}</select></label>`;
 }
 
 function resetFilterKey(groupIndex) {
@@ -773,6 +799,58 @@ function renderFilterGroups() {
   }
 }
 
+/* ---------- 设置：折叠分区 ---------- */
+// 设置页不再把所有开关平铺一遍：每个区块只留标题和一句说明，点开才展开。
+// 标题写在 index.html 的 data-settings-* 上，改文案不用动 JS。
+// 同时只开一个块，最后打开的是哪一块记在 localStorage，下次进来直接展开。
+const SETTINGS_OPEN_KEY = 'shicang_settings_open';
+
+function setSettingsOpen(section, open) {
+  if (!section) return;
+  section.classList.toggle('collapsed', !open);
+  section.querySelector('.settings-toggle')?.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const view = $('#settings-view');
+  view?.querySelectorAll('section[data-settings]').forEach(other => {
+    if (other === section) return;
+    other.classList.add('collapsed');
+    other.querySelector('.settings-toggle')?.setAttribute('aria-expanded', 'false');
+  });
+  try { localStorage.setItem(SETTINGS_OPEN_KEY, section.dataset.settings); } catch {}
+}
+
+function setupSettingsSections() {
+  const view = $('#settings-view');
+  if (!view || view.dataset.sectionsReady === '1') return;
+  view.dataset.sectionsReady = '1';
+  view.querySelectorAll('section[data-settings]').forEach(section => {
+    const title = section.dataset.settingsTitle || '设置';
+    const desc = section.dataset.settingsDesc || '';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'settings-toggle';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.innerHTML = `<span><b>${esc(title)}</b>${desc ? `<small>${esc(desc)}</small>` : ''}</span><i>›</i>`;
+    toggle.addEventListener('click', () => {
+      setSettingsOpen(section, section.classList.contains('collapsed'));
+    });
+    section.classList.add('settings-section', 'collapsed');
+    section.prepend(toggle);
+  });
+  let last = '';
+  try { last = localStorage.getItem(SETTINGS_OPEN_KEY) || ''; } catch {}
+  if (last) setSettingsOpen(view.querySelector(`section[data-settings="${last}"]`), true);
+}
+
+function openSettingsSection(id) {
+  setupSettingsSections();
+  const section = document.querySelector(`#settings-view section[data-settings="${id}"]`);
+  if (!section) return;
+  setSettingsOpen(section, true);
+  switchView('settings');
+  requestAnimationFrame(() => section.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+}
+
 function renderShortcutList() {
   const list = $('#shortcut-list');
   if (!list) return;
@@ -815,6 +893,7 @@ function switchView(view) {
   $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.nav === view));
   if (location.hash !== `#${view}`) history.replaceState(null, '', `#${view}`);
   window.scrollTo({ top: 0 });
+  if (view === 'data') renderSnapshotRow();
 }
 
 /* ---------- 头像 ---------- */
@@ -2117,24 +2196,56 @@ function importDiagLines(extra = {}) {
   return lines.join('\n');
 }
 
+// 统一的「诊断结果」面板：复制 / 分享成文件 / 存到文件夹 / 下载，四条路都留着。
+// 安卓上「下载」常常落到 content://media，用户找不到也不好分享，所以分享必须单独给。
+function diagnosticActions(text, filename) {
+  const shareable = canShareFiles();
+  return `<span class="diag-actions">
+    <button type="button" class="small-btn" data-diag="copy">复制全文</button>
+    ${shareable ? '<button type="button" class="small-btn" data-diag="share">分享成文件</button>' : ''}
+    <button type="button" class="small-btn" data-diag="folder">存到文件夹</button>
+    <button type="button" class="small-btn" data-diag="download">下载 .txt</button>
+  </span>`;
+}
+
+function bindDiagnosticActions(root, text, filename) {
+  root.querySelectorAll('[data-diag]').forEach(btn => {
+    btn.onclick = async () => {
+      const kind = btn.dataset.diag;
+      if (kind === 'copy') {
+        try { await navigator.clipboard.writeText(text); toast('已复制全文'); }
+        catch { toast('复制不了，长按上面的文字手动复制', 4000, 'error'); }
+        return;
+      }
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      if (kind === 'share') {
+        const files = prepareShareFiles([{ name: filename, blob: new File([text], filename, { type: 'text/plain;charset=utf-8' }) }]);
+        const done = await sharePreparedFiles(files, '米仓诊断');
+        if (!done) toast('这个浏览器不支持分享文件，可以试试「存到文件夹」', 4000, 'error');
+        return;
+      }
+      if (kind === 'folder') {
+        const saved = await saveBlobsToFolder([{ name: filename, blob }], { folderName: '米仓诊断' });
+        if (saved === true) toast('已保存到所选文件夹');
+        else if (saved !== 'cancelled') { downloadBlob(blob, filename); toast('这个浏览器不支持选文件夹，已改为下载', 4000); }
+        return;
+      }
+      downloadBlob(blob, filename);
+      toast('已下载；找不到的话用「分享成文件」或「存到文件夹」', 4500);
+    };
+  });
+}
+
 function showImportReport(text, { ok = false } = {}) {
   const box = $('#import-report');
   if (!box) return;
+  const filename = `米仓导入诊断-${today()}.txt`;
   box.classList.remove('hidden');
   box.innerHTML = `<div class="report-head"><b>${ok ? '导入报告' : '导入没有成功，先看这里'}</b>
-      <span>
-        <button type="button" class="small-btn" id="copy-import-report">复制诊断</button>
-        <button type="button" class="small-btn" id="download-import-report">下载诊断 .txt</button>
-      </span></div>
+      ${diagnosticActions(text, filename)}</div>
     <pre id="import-report-text"></pre>`;
   $('#import-report-text').textContent = text;
-  $('#copy-import-report').onclick = async () => {
-    try { await navigator.clipboard.writeText(text); toast('诊断信息已复制'); }
-    catch { toast('复制不了，可以长按上面的文字手动复制', 4000, 'error'); }
-  };
-  $('#download-import-report').onclick = () => {
-    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `米仓导入诊断-${today()}.txt`);
-  };
+  bindDiagnosticActions(box, text, filename);
 }
 
 async function handleImport(files) {
@@ -2156,7 +2267,7 @@ async function handleImport(files) {
     }
 
     const skipAssets = Boolean($('#import-skip-assets')?.checked);
-    const mode = $('#import-mode')?.value === 'restore' ? 'restore' : 'merge';
+    const mode = ['overwrite', 'replace'].includes($('#import-mode')?.value) ? $('#import-mode').value : 'merge';
     diag.stage = '读取与校验';
     const prepared = await prepareImport(files, {
       verify: true,
@@ -2173,14 +2284,20 @@ async function handleImport(files) {
     const added = prepared.report.skipped || 0;
     const updated = prepared.report.updated || 0;
     const notes = [...(prepared.report.notes || []), ...(prepared.report.conflicts || [])];
+    const modeTitle = mode === 'replace' ? '确认整库恢复' : mode === 'overwrite' ? '确认覆盖同 ID' : '确认导入';
+    const modeHint = mode === 'replace'
+      ? '整库恢复会先用当前数据拍一份快照，然后清空并写入备份内容；中途失败会自动倒回快照。'
+      : mode === 'overwrite' ? '覆盖同 ID：本地与备份同 ID 的记录、分类、标签、附件用备份版本替换，本地独有的内容保留。'
+      : '合并模式不会覆盖已有内容，ID 冲突会另存为新记录。';
     const ok = await confirmDialog({
-      title: mode === 'restore' ? '确认恢复（覆盖同 ID）' : '确认导入',
+      title: modeTitle,
       html: `<p>将写入 ${counts.records} 条记录、${counts.assets} 个附件、${counts.categories} 个分类、${counts.tags} 个标签。</p>
-        ${updated ? `<p class="hint">其中 ${updated} 项会覆盖本地同 ID 的旧数据（恢复模式）。</p>` : ''}
+        ${mode !== 'replace' && updated ? `<p class="hint">其中 ${updated} 项会覆盖本地同 ID 的旧数据。</p>` : ''}
         ${added ? `<p class="hint">${added} 项和本地完全一样，会自动跳过。</p>` : ''}
         ${notes.length ? `<p class="hint">${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条提示` : ''}</p>` : ''}
-        <p class="hint">${mode === 'restore' ? '恢复模式会替换同 ID 的记录和附件，适合「把这台设备还原成备份时的样子」。' : '合并模式不会覆盖已有记录，ID 冲突会另存为新记录。'}</p>`,
-      confirmText: '开始导入',
+        <p class="hint">${modeHint}</p>`,
+      confirmText: mode === 'replace' ? '拍快照并替换' : '开始导入',
+      danger: mode === 'replace',
     });
     if (!ok) {
       note('已取消导入。');
@@ -2191,8 +2308,9 @@ async function handleImport(files) {
     await commitPreparedImport(prepared);
     await refresh();
     message.className = 'inline-message ok';
-    message.innerHTML = `<b>导入完成：${counts.records} 条记录、${counts.assets} 个附件。</b>${updated ? `<br><small>覆盖 ${updated} 项。</small>` : ''}${notes.length ? `<br><small>${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条` : ''}</small>` : ''}`;
+    message.innerHTML = `<b>导入完成：${counts.records} 条记录、${counts.assets} 个附件。</b>${mode !== 'replace' && updated ? `<br><small>覆盖 ${updated} 项。</small>` : ''}${mode === 'replace' ? '<br><small>已保留导入前快照，可在「数据中心 → 导入前快照」里回滚。</small>' : ''}${notes.length ? `<br><small>${notes.slice(0, 6).map(esc).join('<br>')}${notes.length > 6 ? `<br>…还有 ${notes.length - 6} 条` : ''}</small>` : ''}`;
     showImportReport(importDiagLines({ ...diag, ok: true }), { ok: true });
+    if (mode === 'replace') renderSnapshotRow();
     toast('导入完成');
   } catch (error) {
     console.error(error);
@@ -2253,9 +2371,18 @@ async function collectDiagnostics() {
 }
 async function exportDiagnostics() {
   const data = await collectDiagnostics();
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  downloadBlob(blob, `米仓诊断-${today()}.json`);
-  toast('诊断信息已导出');
+  const text = JSON.stringify(data, null, 2);
+  const filename = `米仓诊断-${today()}.json`;
+  const dialog = $('#simple-dialog');
+  $('#simple-content').innerHTML = `<h3>诊断信息</h3>
+    <p class="hint">发给开发者时，用「分享成文件」最稳；也可以直接复制全文。</p>
+    ${diagnosticActions(text, filename)}
+    <pre class="diag-pre" id="diag-pre-text"></pre>
+    <div class="compact-actions"><button class="secondary-btn" id="diag-close">关闭</button></div>`;
+  $('#diag-pre-text').textContent = text;
+  bindDiagnosticActions($('#simple-content'), text, filename);
+  $('#diag-close').onclick = () => dialog.close();
+  dialog.showModal();
 }
 async function repairCache() {
   try {
@@ -2332,6 +2459,16 @@ function bindEvents() {
   // 筛选
   $('#toggle-filters').onclick = () => $('#filter-panel').classList.toggle('hidden');
   $('#filter-groups').addEventListener('change', event => {
+    const nameSelect = event.target.closest('[data-filter-field-name]');
+    if (nameSelect) {
+      const groupIndex = Number(nameSelect.dataset.filterFieldName);
+      state.page = 1;
+      state.activeShortcut = '';
+      const name = nameSelect.value;
+      setSlotValueAt(groupIndex, name ? encodeFieldValue(name, '*') : '');
+      renderLibrary();
+      return;
+    }
     const select = event.target.closest('[data-filter-key]');
     if (!select) return;
     const groupIndex = Number(select.dataset.filterSlot || 0);
@@ -2777,7 +2914,7 @@ function bindEvents() {
     $('#repair-assets').disabled = true;
     $('#integrity-result').innerHTML = '<p class="hint">正在修复…</p>';
     try {
-      const done = await repairIntegrity(report);
+      const done = await repairIntegrity();
       await refresh();
       const again = await checkIntegrity();
       state.integrityReport = again;
@@ -2788,6 +2925,40 @@ function bindEvents() {
       $('#integrity-result').innerHTML = `<p class="hint">修复失败：${esc(error.message)}</p>`;
       $('#repair-assets').disabled = false;
     }
+  };
+  $('#rollback-import').onclick = async () => {
+    const info = await snapshotInfo().catch(() => null);
+    if (!info) { toast('没有可回滚的快照', 4000, 'error'); return; }
+    const ok = await confirmDialog({
+      title: '回滚到导入前',
+      html: `<p>当前全部记录、分类、标签和附件会被 <b>${new Date(info.at).toLocaleString('zh-CN')}</b> 的快照整体替换。</p>
+        <p class="hint">快照里是 ${info.counts?.records || 0} 条记录、${info.counts?.assets || 0} 个附件。替换之后不能再撤销，建议先导出一份当前数据。</p>`,
+      confirmText: '确认回滚',
+      danger: true,
+    });
+    if (!ok) return;
+    $('#rollback-import').disabled = true;
+    try {
+      await restoreSnapshot();
+      await refresh();
+      renderSnapshotRow();
+      toast('已回滚到导入前的状态');
+    } catch (error) {
+      toast(`回滚失败：${error.message}`, 5000, 'error');
+      renderSnapshotRow();
+    }
+  };
+  $('#drop-snapshot').onclick = async () => {
+    const ok = await confirmDialog({
+      title: '删除导入前快照',
+      html: '<p>删掉之后就不能再回滚到上一次导入前的状态，已经导入的数据不受影响。</p>',
+      confirmText: '删除',
+      danger: true,
+    });
+    if (!ok) return;
+    await dropSnapshot().catch(() => {});
+    renderSnapshotRow();
+    toast('快照已删除，配额已释放');
   };
   $('#open-trash').onclick = openTrash;
   $('#simple-content').addEventListener('click', async event => {
@@ -2912,7 +3083,11 @@ function bindEvents() {
       const image = await makeWallpaperDataUrl(file);
       await saveAppearance({ image, source: 'custom' });
       toast('壁纸已更新（不进备份，只存在这台设备）');
-    } catch { toast('这张图片读不了，换一张试试', 4000, 'error'); }
+    } catch (error) {
+      const quota = error?.name === 'QuotaExceededError' || /quota|space/i.test(error?.message || '');
+      toast(quota ? '浏览器空间不够，壁纸没存下。清理一些大文件再试。'
+        : error?.message || '这张图片读不了，换一张试试', 4500, 'error');
+    }
   };
   $('#clear-wallpaper').onclick = () => saveAppearance({ image: '', source: 'none' });
   $('#reset-appearance').onclick = () => { saveAppearance(appearanceDefaults()); toast('已恢复默认背景'); };
@@ -3064,6 +3239,7 @@ async function boot() {
   bindTheme();
   fillStaticOptions();
   bindEvents();
+  setupSettingsSections();
   // 先把六个筛选格画出来：手机冷启动读 IndexedDB 可能要一两秒，
   // 这段时间里面板不能是空白，否则看着像坏了。
   renderFilterGroups();
@@ -3116,7 +3292,11 @@ function applyAppearance() {
   const root = document.documentElement;
   root.style.setProperty('--card-alpha', String(Math.min(1, Math.max(0.65, a.alpha || 0.92))));
   let image = 'none';
-  if (a.source === 'color') image = a.color || '#eef2f6';
+  // background-image 不认纯色值，包成同色渐变才画得出来（4.4 的纯色壁纸其实是失效的）。
+  if (a.source === 'color') {
+    const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#eef2f6';
+    image = `linear-gradient(${color},${color})`;
+  }
   else if (a.source === 'preset') image = (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2];
   else if (a.source === 'custom' && a.image) image = `url("${a.image}")`;
   root.style.setProperty('--wallpaper-image', image);
@@ -3144,21 +3324,59 @@ async function saveAppearance(patch = {}) {
   applyAppearance();
   await setMeta('appearance', state.appearance);
 }
+// 壁纸压缩：先让浏览器直接解码到目标尺寸（createImageBitmap 的 resize 参数），
+// 避免一张 8000px 的原图先整个解码进内存再缩小 —— 手机上那一下最容易把页面顶崩。
+const WALLPAPER_MAX_BYTES = 24 * 1024 * 1024;
+const WALLPAPER_MAX_SIDE = 1600;
+const WALLPAPER_TARGET_CHARS = 900000; // dataURL 字符上限，约 650KB 二进制
+
 async function makeWallpaperDataUrl(file) {
-  const bitmap = await createImageBitmap(file);
-  const max = 1600;
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  if (!String(file.type).startsWith('image/')) throw new Error('不是图片文件');
+  if (file.size > WALLPAPER_MAX_BYTES) {
+    throw new Error(`这张图有 ${formatSize(file.size)}，直接解码会卡住手机。请先裁剪到 ${formatSize(WALLPAPER_MAX_BYTES)} 以内。`);
+  }
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { resizeWidth: WALLPAPER_MAX_SIDE, resizeQuality: 'high' });
+  } catch {
+    bitmap = await createImageBitmap(file); // 老浏览器不支持 resize 参数
+  }
+  const scale = Math.min(1, WALLPAPER_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close?.();
-  let url = canvas.toDataURL('image/jpeg', 0.82);
-  if (url.length > 1200000) url = canvas.toDataURL('image/jpeg', 0.62);
+  let quality = 0.82;
+  let url = canvas.toDataURL('image/jpeg', quality);
+  while (url.length > WALLPAPER_TARGET_CHARS && quality > 0.4) {
+    quality -= 0.12;
+    url = canvas.toDataURL('image/jpeg', quality);
+  }
+  canvas.width = canvas.height = 0;
   return url;
 }
 function openFieldHelp() {
   openHelp('fields');
+}
+
+// 导入前快照的状态行：有快照才让点「回滚」。
+async function renderSnapshotRow() {
+  const line = $('#snapshot-line');
+  const btn = $('#rollback-import');
+  if (!line || !btn) return;
+  const del = $('#drop-snapshot');
+  const info = await snapshotInfo().catch(() => null);
+  if (!info) {
+    line.textContent = '还没有快照。做「整库恢复」前会自动留一份。';
+    btn.disabled = true;
+    if (del) del.disabled = true;
+    return;
+  }
+  const counts = info.counts || {};
+  line.textContent = `${new Date(info.at).toLocaleString('zh-CN')} · ${counts.records || 0} 条记录、${counts.assets || 0} 个附件（${info.label || '导入前'}）`;
+  btn.disabled = false;
+  if (del) del.disabled = false;
 }
 
 function renderIntegrity(report, repaired = null) {

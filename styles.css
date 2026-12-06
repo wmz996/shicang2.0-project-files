@@ -1329,3 +1329,36 @@ body.has-wallpaper .help-sheet { backdrop-filter: blur(14px) saturate(1.05); -we
 @media (max-width: 430px) {
   .custom-field-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; }
 }
+
+/* ---------- 设置：折叠分区（4.5） ---------- */
+/* 设置页先给一排条目，点开才展开内容，避免所有开关一次性堆在屏幕上。 */
+#settings-view .settings-section { padding: 0; overflow: hidden; }
+#settings-view .settings-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 14px 16px; background: none; border: 0; cursor: pointer;
+  text-align: left; color: inherit; font: inherit;
+}
+#settings-view .settings-toggle span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#settings-view .settings-toggle b { font-size: 15px; }
+#settings-view .settings-toggle small { color: var(--ink-3); font-size: 12px; line-height: 1.45; }
+#settings-view .settings-toggle i { color: var(--ink-3); font-style: normal; transition: transform .18s ease; }
+#settings-view .settings-section:not(.collapsed) .settings-toggle i { transform: rotate(90deg); }
+#settings-view .settings-section.collapsed > *:not(.settings-toggle) { display: none; }
+#settings-view .settings-section:not(.collapsed) { padding: 0 16px 10px; }
+#settings-view .settings-section:not(.collapsed) .panel-head { padding-top: 6px; }
+#settings-view .settings-section:not(.collapsed) .settings-toggle { margin: 0 -16px; border-bottom: 1px solid var(--line); }
+#settings-view .settings-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* 字段筛选：字段名 + 值 两个下拉并排 */
+.filter-field-pair select { min-width: 0; }
+.filter-field-pair { display: grid; grid-template-columns: 1fr; gap: 6px; }
+@media (min-width: 420px) { .filter-field-pair { grid-template-columns: 1fr 1fr; } }
+
+/* 诊断面板里的按钮组 */
+.diag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.diag-pre { max-height: 46vh; overflow: auto; background: var(--surface-2, #f4f6f8); padding: 10px; border-radius: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+
+/* 导入前快照：两个按钮并排，副按钮弱化 */
+.snapshot-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.small-btn.ghost { background: transparent; border-color: var(--line); color: var(--ink-2); }
+.small-btn.ghost:hover:not(:disabled) { border-color: var(--line-strong); color: var(--ink); }

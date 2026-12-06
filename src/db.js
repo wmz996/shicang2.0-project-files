@@ -153,22 +153,65 @@ export async function deleteBlobs(ids) {
 export async function getAsset(id) { return get('assets', id); }
 export async function getAllAssets() { return getAll('assets'); }
 
-export async function commitImport(bundle) {
-  // 记录、分类、标签、附件元数据、二进制分开写，避免单个超大事务。
+// 导入写入。返回实际写过的键，失败时调用方可以用 undoImport 撤回。
+// 记录/分类/标签/附件元数据都是一个事务（体积小）；二进制分批写，
+// 因为一次写几百 MB 容易触发浏览器配额或内存问题。
+export async function commitImport(bundle, { onBlobBatch = null } = {}) {
+  const written = { records: [], assets: [], categories: [], tags: [], blobs: [] };
   const stores = ['records', 'assets', 'categories', 'tags'];
   for (const store of stores) {
     const values = bundle[store] || [];
     if (!values.length) continue;
     const tx = db.transaction(store, 'readwrite');
     const os = tx.objectStore(store);
-    for (const value of values) os.put(value);
+    for (const value of values) {
+      os.put(value);
+      written[store].push(value.id);
+    }
     await done(tx);
   }
   const blobs = bundle.blobs instanceof Map ? [...bundle.blobs.entries()] : [];
   for (let i = 0; i < blobs.length; i += 50) {
+    const slice = blobs.slice(i, i + 50);
     const tx = db.transaction('blobs', 'readwrite');
     const os = tx.objectStore('blobs');
-    for (const [id, blob] of blobs.slice(i, i + 50)) os.put(blob, id);
+    for (const [id, blob] of slice) {
+      os.put(blob, id);
+      written.blobs.push(id);
+    }
+    await done(tx);
+    if (onBlobBatch) onBlobBatch(Math.min(i + 50, blobs.length), blobs.length);
+  }
+  return written;
+}
+
+export async function undoImport(written) {
+  if (!written) return;
+  const pairs = [['records', written.records], ['assets', written.assets], ['categories', written.categories], ['tags', written.tags]];
+  for (const [store, ids] of pairs) {
+    if (ids && ids.length) await removeMany(store, ids);
+  }
+  if (written.blobs && written.blobs.length) await deleteBlobs(written.blobs);
+}
+
+// 整库替换：清空所有存储再写入。只在「整库恢复 / 回滚」时使用，
+// 调用前必须有安全快照，否则失败就没有退路。
+export async function replaceStores({ records = [], categories = [], tags = [], assets = [], meta = [] } = {}) {
+  const tx = db.transaction(['records', 'categories', 'tags', 'assets', 'meta', 'blobs'], 'readwrite');
+  for (const store of ['records', 'categories', 'tags', 'assets', 'meta', 'blobs']) tx.objectStore(store).clear();
+  for (const row of records) tx.objectStore('records').put(row);
+  for (const row of categories) tx.objectStore('categories').put(row);
+  for (const row of tags) tx.objectStore('tags').put(row);
+  for (const row of assets) tx.objectStore('assets').put(row);
+  for (const row of meta) tx.objectStore('meta').put(row);
+  await done(tx);
+}
+
+export async function putBlobBatches(pairs) {
+  for (let i = 0; i < pairs.length; i += 20) {
+    const tx = db.transaction('blobs', 'readwrite');
+    const os = tx.objectStore('blobs');
+    for (const [key, blob] of pairs.slice(i, i + 20)) os.put(blob, key);
     await done(tx);
   }
 }

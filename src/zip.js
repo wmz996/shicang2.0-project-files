@@ -135,7 +135,7 @@ async function inflateRaw(blob) {
 /**
  * 读取 ZIP，返回 Map<文件名, Blob>。只加载中央目录和实际需要的条目。
  */
-export async function readZip(blob, onProgress = () => {}) {
+export async function readZip(blob, onProgress = () => {}, { verifyCrc = true } = {}) {
   if (blob.size < 22) throw new Error('ZIP 文件过小或已损坏');
   const tailSize = Math.min(blob.size, 66000);
   const tailStart = blob.size - tailSize;
@@ -160,6 +160,7 @@ export async function readZip(blob, onProgress = () => {}) {
   for (let n = 0; n < count; n++) {
     if (p + 46 > cd.length || u32(cv, p) !== 0x02014B50) throw new Error('ZIP 中央目录损坏');
     const method = u16(cv, p + 10);
+    const crc = u32(cv, p + 16);
     const compSize = u32(cv, p + 20);
     const nameLen = u16(cv, p + 28);
     const extraLen = u16(cv, p + 30);
@@ -171,7 +172,7 @@ export async function readZip(blob, onProgress = () => {}) {
     if (name.startsWith('/') || name.split('/').includes('..') || name.includes('\\..')) {
       throw new Error('ZIP 中包含不安全的文件路径');
     }
-    entries.push({ name, method, compSize, localOffset });
+    entries.push({ name, method, crc, compSize, localOffset });
   }
 
   const out = new Map();
@@ -190,6 +191,11 @@ export async function readZip(blob, onProgress = () => {}) {
     if (e.method === 0) data = raw;
     else if (e.method === 8) data = await inflateRaw(raw);
     else throw new Error(`不支持的 ZIP 压缩方式：${e.method}`);
+    // 校验条目 CRC：大附件跳过 SHA-256 时，这是唯一能发现「大小一样但内容坏了」的兜底。
+    if (verifyCrc) {
+      const actual = await crc32OfBlob(data);
+      if (actual !== e.crc) throw new Error(`附件数据损坏：${e.name}（CRC 校验不通过，建议重新导出这一卷）`);
+    }
     out.set(e.name, data);
     onProgress({ done: i + 1, total: entries.length, name: e.name });
   }

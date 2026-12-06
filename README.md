@@ -1,8 +1,8 @@
-# 米仓 4.4.0
+# 米仓 4.5.0
 
 本地优先的个人收藏与数字资料库。图片组、视频、网址、文本都能收进来，数据存在浏览器自己的 IndexedDB 里，不依赖服务器，也不需要登录。
 
-4.2 把筛选、分类、编辑表单、视频体积、文本与电子书几件事一起做完；4.3 按真机实测反馈收尾，重点是带大视频的备份包能正常导入；4.4 重做了筛选取值与导入失败处理，补上壁纸层、资料检查与自定义字段说明。
+4.2 把筛选、分类、编辑表单、视频体积、文本与电子书几件事一起做完；4.3 按真机实测反馈收尾，重点是带大视频的备份包能正常导入；4.4 重做了筛选取值与导入失败处理，补上壁纸层、资料检查与自定义字段说明；4.5 重点在数据安全：导入前快照、CRC32 校验、失败可撤销，筛选改成「先选字段再选值」，设置拆成可折叠分区。
 
 4.0 是针对 0.2.0 的两个根本问题重做的；4.1 是按真机试用反馈修的第一轮：
 
@@ -11,7 +11,7 @@
 
 ## 快速开始
 
-**只想用，不看代码**：直接打开 https://wmz996.github.io/shicang2.0-project-files/ ，或下载 [shicang-4.4.0.zip](https://github.com/wmz996/shicang2.0-project-files/releases/download/v4.4.0/shicang-4.4.0.zip) 后把 zip 拖到 [app.netlify.com/drop](https://app.netlify.com/drop)。zip 里 `index.html` 在最外层，不需要再翻文件夹。
+**只想用，不看代码**：直接打开 https://wmz996.github.io/shicang2.0-project-files/ ，或下载 [shicang-4.5.0.zip](https://github.com/wmz996/shicang2.0-project-files/releases/download/v4.5.0/shicang-4.5.0.zip) 后把 zip 拖到 [app.netlify.com/drop](https://app.netlify.com/drop)。zip 里 `index.html` 在最外层，不需要再翻文件夹。
 
 **想在本地跑**：
 

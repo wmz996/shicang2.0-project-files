@@ -1,13 +1,15 @@
 // 米仓 4.0 · 备份、导出与导入
 import {
-  getAll, getAllAssets, getBlob, commitImport, getMeta, setMeta,
-  getAllKeys, putMany, removeMany, deleteBlobs,
+  getAll, getAllAssets, getBlob, commitImport, undoImport, replaceStores, putBlobBatches,
+  getMeta, setMeta, getAllKeys, putMany, removeMany, deleteBlobs,
 } from './db.js';
 import {
   APP_VERSION, FORMAT_VERSION, uid, now, normalizeRecord, normalizeAsset,
   normalizeCategory, normalizeTag, safeHttpUrl, extOf, today, formatSize,
 } from './model.js';
 import { buildZip, readZip, sha256 } from './zip.js';
+import { planMerge, pickBlobs, normalizeMode } from './merge.js';
+import { takeSnapshot, restoreSnapshot, snapshotInfo } from './safety.js';
 
 const encoder = new TextEncoder();
 // 超过这个大小的附件不逐字节算 SHA-256：几百 MB 的视频在手机上算哈希会拖垮页面。
@@ -526,134 +528,99 @@ async function prepareImportInner(files, { verify, skipAssets, mode, onProgress 
 }
 
 async function reconcile(incoming, report, { mode = 'merge' } = {}) {
-  const [currentRecords, currentAssets, currentCats, currentTags] = await Promise.all([
+  const [currentRecords, currentAssets, currentCats, currentTags, blobKeys] = await Promise.all([
     getAll('records'), getAll('assets'), getAll('categories'), getAll('tags'),
+    getAllKeys('blobs').catch(() => []),
   ]);
-  const existingR = new Map(currentRecords.map(x => [x.id, x]));
-  const existingA = new Map(currentAssets.map(x => [x.id, x]));
-  const existingC = new Map(currentCats.map(x => [x.id, x]));
-  const existingT = new Map(currentTags.map(x => [x.id, x]));
-
-  const catMap = new Map(), tagMap = new Map(), assetMap = new Map();
-  const cats = [], tags = [], assets = [], records = [];
-  let skipped = 0;
-  let updated = 0;
-  const restore = mode === 'restore';
-
-  for (const c of incoming.categories) {
-    const old = existingC.get(c.id);
-    if (old && restore) {
-      cats.push(c);
-      updated += 1;
-    } else if (old && (old.name !== c.name || old.parentId !== c.parentId)) {
-      const id = uid();
-      catMap.set(c.id, id);
-      cats.push({ ...c, id });
-      report.conflicts.push(`分类重名/ID 冲突：${c.name}（已另存）`);
-    } else if (!old) cats.push(c);
-  }
-  for (const c of cats) if (c.parentId) c.parentId = catMap.get(c.parentId) || c.parentId;
-  // 4.2 起分类不再限制层级：导入时保持原有父子关系，
-  // 只在下面统一检查父级是否存在（避免出现悬空节点）。
-
-  for (const t of incoming.tags) {
-    const old = existingT.get(t.id);
-    if (old && restore) {
-      tags.push(t);
-      updated += 1;
-    } else if (old && (old.name !== t.name || old.group !== t.group)) {
-      const id = uid();
-      tagMap.set(t.id, id);
-      tags.push({ ...t, id });
-      report.conflicts.push(`标签 ID 冲突：${t.name}（已另存）`);
-    } else if (!old) tags.push(t);
-  }
-
-  for (const a of incoming.assets) {
-    const old = existingA.get(a.id);
-    if (!old) {
-      assets.push(a);
-      assetMap.set(a.id, a.id);
-    } else {
-      const oldHash = old.sha256 || null;
-      if (oldHash && a.sha256 && oldHash === a.sha256) {
-        assetMap.set(a.id, a.id);
-        skipped += 1;
-      } else if (restore) {
-        assets.push(a);
-        assetMap.set(a.id, a.id);
-        updated += 1;
-      } else {
-        const id = uid();
-        assets.push({ ...a, id });
-        assetMap.set(a.id, id);
-        report.conflicts.push(`附件 ID 冲突：${a.name}（已另存）`);
-      }
-    }
-  }
-
-  for (const raw of incoming.records) {
-    const r = normalizeRecord(raw);
-    r.categoryId = catMap.get(r.categoryId) || r.categoryId;
-    r.tagIds = r.tagIds.map(id => tagMap.get(id) || id);
-    r.assetIds = r.assetIds.map(id => assetMap.get(id) || id);
-    r.coverAssetId = assetMap.get(r.coverAssetId) || r.coverAssetId;
-    const old = existingR.get(r.id);
-    if (old) {
-      const comparable = x => JSON.stringify({ ...x, updatedAt: null });
-      if (comparable(old) === comparable(r)) { skipped += 1; continue; }
-      if (restore) { records.push(r); updated += 1; continue; }
-      r.id = uid();
-      report.conflicts.push(`记录 ID 冲突：${r.title}（已作为新记录导入）`);
-    }
-    records.push(r);
-  }
-
-  const validCatIds = new Set([...existingC.keys(), ...cats.map(x => x.id)]);
-  const validTagIds = new Set([...existingT.keys(), ...tags.map(x => x.id)]);
-  const validAssetIds = new Set([...existingA.keys(), ...assets.map(x => x.id)]);
-  for (const c of cats) {
-    if (c.parentId && !validCatIds.has(c.parentId)) {
-      c.parentId = null;
-      report.notes.push(`分类「${c.name}」的上级不存在，已调整为一级分类。`);
-    }
-  }
-  for (const r of records) {
-    if (r.categoryId && !validCatIds.has(r.categoryId)) {
-      r.categoryId = null;
-      report.notes.push(`记录「${r.title}」引用了不存在的分类，已设为未分类。`);
-    }
-    r.tagIds = r.tagIds.filter(id => validTagIds.has(id));
-    r.assetIds = r.assetIds.filter(id => validAssetIds.has(id));
-    if (r.coverAssetId && !r.assetIds.includes(r.coverAssetId)) r.coverAssetId = r.assetIds[0] || null;
-  }
-
-  // 只保留真正被引用（或被本次记录引用）的附件二进制
-  const assetsById = new Map(assets.map(a => [a.id, a]));
-  const blobs = new Map();
-  for (const [id, blob] of incoming.blobs || []) {
-    const mapped = assetMap.get(id) || id;
-    if (assetsById.has(mapped)) blobs.set(mapped, blob);
-  }
-  for (const [id, blob] of incoming.thumbs || []) {
-    const mapped = assetMap.get(id) || id;
-    if (assetsById.has(mapped)) blobs.set(`thumb:${mapped}`, blob);
-  }
-
+  const currentBlobIds = new Set(blobKeys.map(key => String(key).startsWith('thumb:') ? String(key).slice(6) : key));
+  const plan = planMerge({
+    incoming,
+    current: { records: currentRecords, assets: currentAssets, categories: currentCats, tags: currentTags },
+    currentBlobIds,
+    mode,
+    uid,
+  });
   return {
-    bundle: { records, categories: cats, tags, assets, blobs },
+    bundle: {
+      records: plan.records,
+      categories: plan.categories,
+      tags: plan.tags,
+      assets: plan.assets,
+      blobs: pickBlobs(incoming, plan),
+    },
     report: {
       ...report,
-      counts: { records: records.length, categories: cats.length, tags: tags.length, assets: assets.length },
-      skipped, updated, mode,
+      notes: [...(report.notes || []), ...plan.notes],
+      conflicts: [...(report.conflicts || []), ...plan.conflicts],
+      counts: {
+        records: plan.records.length, categories: plan.categories.length,
+        tags: plan.tags.length, assets: plan.assets.length,
+      },
+      skipped: plan.skipped,
+      updated: plan.updated,
+      mode: plan.mode,
     },
   };
 }
 
+// 这些 meta 属于界面偏好，整库恢复时不跟着备份走。
+const UI_META_KEYS = ['appearance', 'shortcuts', 'filterGroups', 'fieldNames', 'editorBlocks', 'viewPrefs'];
+
 export async function commitPreparedImport(prepared) {
+  const mode = normalizeMode(prepared?.report?.mode || prepared?.mode || 'merge');
+  const bundle = prepared.bundle;
+
+  // 整库恢复：先拍快照，再清空写入；失败就用快照整体倒回去。
+  if (mode === 'replace') {
+    try {
+      await takeSnapshot('整库恢复前');
+    } catch (error) {
+      const quota = error?.name === 'QuotaExceededError' || /quota|space/i.test(error?.message || '');
+      const wrapped = new Error(quota
+        ? '空间不足，没法先保存「导入前现场」，所以不敢做整库恢复。请先导出当前数据或清理大文件，再试一次。'
+        : `保存导入前现场失败：${error?.message || error}`);
+      wrapped.stage = '写入';
+      throw wrapped;
+    }
+    try {
+      // 整库恢复只换「收藏数据」，界面偏好（壁纸、头像、快捷入口、筛选格）要留着，
+      // 否则恢复一次备份，用户刚调好的外观和布局就全没了。
+      const keepMeta = (await getAll('meta')).filter(row => UI_META_KEYS.includes(row.key));
+      const incomingMeta = (Array.isArray(bundle.meta) ? bundle.meta : []).filter(row => row?.key && !UI_META_KEYS.includes(row.key));
+      const metaMap = new Map(keepMeta.map(row => [row.key, row]));
+      for (const row of incomingMeta) metaMap.set(row.key, row);
+      await replaceStores({
+        records: bundle.records, categories: bundle.categories, tags: bundle.tags,
+        assets: bundle.assets, meta: [...metaMap.values()],
+      });
+      const blobs = bundle.blobs instanceof Map ? [...bundle.blobs.entries()] : [];
+      await putBlobBatches(blobs);
+    } catch (error) {
+      try {
+        await restoreSnapshot();
+      } catch (rollbackError) {
+        const wrapped = new Error(`整库恢复失败，而且自动回滚也没成功：${rollbackError?.message || rollbackError}。请到「数据维护」里手动回滚上一次导入。`);
+        wrapped.stage = '写入';
+        throw wrapped;
+      }
+      const quota = error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
+      const wrapped = new Error(quota
+        ? '浏览器存储空间不足，写不进去。已经把你原来的数据全部还原，什么都没丢。可以清理回收站后重试，或先「只导入数据」。'
+        : `写入失败：${error?.message || error}。已经还原导入前的数据。`);
+      wrapped.stage = '写入';
+      wrapped.quota = quota;
+      throw wrapped;
+    }
+    return prepared.report;
+  }
+
+  let written = null;
   try {
-    await commitImport(prepared.bundle);
+    written = await commitImport(bundle);
   } catch (error) {
+    if (written) {
+      try { await undoImport(written); } catch { /* 撤回失败时交给「检查与修复」处理 */ }
+    }
     const quota = error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
     const wrapped = new Error(quota
       ? '浏览器存储空间不足，写不进去。可以清空回收站、删除不需要的大视频，或先「只导入数据」。'
@@ -662,6 +629,7 @@ export async function commitPreparedImport(prepared) {
     wrapped.quota = quota;
     throw wrapped;
   }
+  return prepared.report;
 }
 
 // 只读检查：找出「记录指向了不存在的附件」「附件没人引用」「分类父级不存在」
@@ -709,7 +677,10 @@ export async function checkIntegrity() {
     else typeBytes.other += a.size || 0;
   }
 
-  const problems = missing.length + badCategory.length + badTags.length + noBlob.length + orphanAssets.length + orphanCats.length;
+  // 孤立碎片以前没算进问题数，导致界面上「有碎片」却同时显示「没有发现问题」，
+  // 修复按钮也被禁用。这里全部计入。
+  const problems = missing.length + badCategory.length + badTags.length + noBlob.length
+    + orphanAssets.length + orphanBlobs.length + orphanThumbs.length + orphanCats.length;
   return {
     records: records.length, live: live.length, trash: trash.length, assets: assets.length,
     missing, badCategory, badTags, noBlob, orphanAssets, orphanBlobs, orphanThumbs, orphanCats,
@@ -720,15 +691,24 @@ export async function checkIntegrity() {
 
 // 修复：只能做安全动作——清掉悬空引用、把不存在的父级变一级、删掉没人引用的附件与缩略图。
 // 不做「补文件」这种做不到的事，所以缺文件只会提示重新导入。
-export async function repairIntegrity(report) {
+export async function repairIntegrity() {
+  // 修复前重新扫一遍，不复用旧报告：扫描之后别的标签页可能新引用了某个附件，
+  // 照着旧报告删就会误删。
+  const [records, categories, tags, assets, blobKeys] = await Promise.all([
+    getAll('records'), getAll('categories'), getAll('tags'), getAllAssets(),
+    getAllKeys('blobs').catch(() => []),
+  ]);
+  const catIds = new Set(categories.map(c => c.id));
+  const tagIds = new Set(tags.map(t => t.id));
+  const assetIds = new Set(assets.map(a => a.id));
+  const blobSet = new Set(blobKeys.map(String));
+  const referenced = new Set();
+
   const patched = [];
-  const records = await getAll('records');
-  const catIds = new Set((await getAll('categories')).map(c => c.id));
-  const tagIds = new Set((await getAll('tags')).map(t => t.id));
-  const assetIds = new Set((await getAllAssets()).map(a => a.id));
   for (const r of records) {
     let changed = false;
     const nextAssets = (r.assetIds || []).filter(id => assetIds.has(id));
+    for (const id of nextAssets) referenced.add(id);
     if (nextAssets.length !== (r.assetIds || []).length) { r.assetIds = nextAssets; changed = true; }
     if (r.categoryId && !catIds.has(r.categoryId)) { r.categoryId = null; changed = true; }
     const nextTags = (r.tagIds || []).filter(id => tagIds.has(id));
@@ -737,16 +717,32 @@ export async function repairIntegrity(report) {
     if (changed) { r.updatedAt = new Date().toISOString(); patched.push(r); }
   }
   if (patched.length) await putMany('records', patched);
-  const categories = await getAll('categories');
+
   const fixedCats = categories.filter(c => c.parentId && !catIds.has(c.parentId)).map(c => ({ ...c, parentId: null }));
   if (fixedCats.length) await putMany('categories', fixedCats);
-  if (report.orphanAssets?.length) {
-    await removeMany('assets', report.orphanAssets.map(a => a.id));
-    await deleteBlobs(report.orphanAssets.map(a => a.id));
+
+  const orphanAssets = assets.filter(a => !referenced.has(a.id));
+  if (orphanAssets.length) {
+    await removeMany('assets', orphanAssets.map(a => a.id));
+    await deleteBlobs(orphanAssets.map(a => a.id));
   }
-  const strayBlobs = [...(report.orphanBlobs || []), ...(report.orphanThumbs || [])];
-  if (strayBlobs.length) await deleteBlobs(strayBlobs);
-  return { records: patched.length, categories: fixedCats.length, assets: report.orphanAssets?.length || 0, blobs: strayBlobs.length };
+
+  // 碎片规则只有两条：
+  //   1) thumb:xxx 对应的附件元数据不存在；
+  //   2) 二进制 xxx 完全没有对应的附件元数据。
+  // 附件元数据还在、只是暂时没被引用的，上面已经按孤立附件删掉了。
+  const strayKeys = blobKeys.map(String).filter(key => {
+    const id = key.startsWith('thumb:') ? key.slice(6) : key;
+    return !assetIds.has(id);
+  });
+  if (strayKeys.length) await deleteBlobs(strayKeys);
+
+  return {
+    records: patched.length,
+    categories: fixedCats.length,
+    assets: orphanAssets.length,
+    blobs: strayKeys.length,
+  };
 }
 
 export async function lastBackupInfo() {
