@@ -33,7 +33,9 @@
 
 - 新增 `src/services/backup-archive-v3.js`：使用固定版本 zip.js 的 `ZipWriter`、`BlobReader`，把原始附件 Blob 直接交给 ZIP 写入流，不再对单个附件调用 `arrayBuffer()`，并启用 ZIP64 写入选项。记录、分类、标签、字段定义、保存视图、元数据和附件索引写入独立 JSON entry。
 - 新增 ZIP64 archive writer 测试，覆盖小型二进制附件与独立缩略图 entry 的读回校验。测试使用 BlobWriter 作为测试输出端；这不等于浏览器文件系统/OPFS 分卷实测。
-- **该 ZIP64 writer 目前只是独立核心模块，尚未接入数据中心导出按钮，也没有 ZIP64 流式导入器、分卷落盘、SHA-256 流式校验或 manifest 完整性验证。当前应用仍使用旧备份按钮和旧导入器。**
+- 新增 `readBackupArchiveV3()`：可读取单卷或有序分卷 ZIP，使用 zip.js `SplitDataReader` 读取分卷，并把附件 entry 流式写入 BlobWriter；检查 manifest 版本、关键数据 entry、文件路径安全、重复 entry、附件存在和数据表数量。它尚未接入应用导入按钮或暂存数据库激活流程。
+- ZIP64 writer/reader 的 round-trip 和分卷测试已加入测试目录。分卷测试使用内存 WritableStream 模拟磁盘，验证 ZIP 数据可跨卷读回；这不是 OPFS 或真实磁盘断电/空间不足测试。
+- **仍未实现 SHA-256 增量校验、每卷 sidecar manifest/卷哈希、OPFS 分卷文件管理、用户选择文件/目录输出、以及导入完成后通过暂存数据库确认切换。当前应用仍使用旧备份按钮和旧导入器。**
 - 本轮尝试通过 GitHub Actions 检查新提交，但新提交未返回对应的 workflow run 或 commit status。为触发 PR 检查创建过临时 draft PR #1，未合并，随后关闭；没有把未执行的测试记为通过。
 
 ## 自动化验证
@@ -50,7 +52,7 @@
 ## 尚未完成 / 尚未验证
 
 - ZIP64 writer 核心模块已开始实现，但尚未接入应用；当前 `src/backup.js` 仍是旧的内存聚合实现，不可用于大文件备份。新增的恢复数据集校验是前置安全检查，不等于 ZIP64 备份/恢复完成。
-- 分卷、manifest 校验、SHA-256 流式校验、旧版 ZIP 兼容导入和完整暂存恢复尚未完成。
+- 分卷 ZIP 读写核心已具备测试路径；真实分卷文件管理、sidecar manifest、SHA-256 流式校验、旧版 ZIP 兼容导入和完整暂存恢复尚未完成。
 - 视频封面独立 Asset 关系尚未在编辑 UI 和备份中完整实现。
 - 六格保存视图尚未接入用户界面。
 - 扩展字段定义尚未接入编辑界面。
