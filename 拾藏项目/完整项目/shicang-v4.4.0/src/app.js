@@ -3064,6 +3064,11 @@ async function boot() {
   bindTheme();
   fillStaticOptions();
   bindEvents();
+  // 先把六个筛选格画出来：手机冷启动读 IndexedDB 可能要一两秒，
+  // 这段时间里面板不能是空白，否则看着像坏了。
+  renderFilterGroups();
+  const earlyCacheLine = $('#cache-line');
+  if (earlyCacheLine) earlyCacheLine.textContent = '代码缓存：检查中…';
   await initDB();
   await loadShortcuts();
   loadCollapse();
