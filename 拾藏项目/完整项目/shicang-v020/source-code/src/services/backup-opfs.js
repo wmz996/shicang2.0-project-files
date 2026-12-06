@@ -99,3 +99,16 @@ export async function prepareBackupVolumes(files,onProgress=()=>{}){
   const restored=await readBackupArchiveV3(readers,{onProgress});
   return {...restored,sidecar};
 }
+
+/** Remove only generated backup folders; the IndexedDB library is never touched. */
+export async function cleanupOpfsBackups(){
+  if(!navigator.storage?.getDirectory)throw new Error('当前浏览器不支持 OPFS');
+  const root=await navigator.storage.getDirectory();
+  let parent;
+  try{parent=await root.getDirectoryHandle('micang-backups');}
+  catch(error){if(error?.name==='NotFoundError')return 0;throw error;}
+  const names=[];
+  for await(const [name,handle] of parent.entries())if(handle.kind==='directory')names.push(name);
+  for(const name of names)await parent.removeEntry(name,{recursive:true});
+  return names.length;
+}
