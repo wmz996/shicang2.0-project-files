@@ -1,11 +1,12 @@
 const STORES = ['records','assets','categories','tags','fieldDefinitions','savedViews','meta','syncMeta'];
 
-function indexUnique(rows, store) {
+function indexUnique(rows, store, keyField = 'id') {
   const map = new Map();
   for (const row of rows) {
-    if (!row || typeof row.id !== 'string' || !row.id) throw new Error(`备份中的 ${store} 存在无效 ID`);
-    if (map.has(row.id)) throw new Error(`备份中的 ${store} 存在重复 ID：${row.id}`);
-    map.set(row.id, row);
+    const key = row?.[keyField];
+    if (!row || typeof key !== 'string' || !key) throw new Error(`备份中的 ${store} 存在无效 ${keyField}`);
+    if (map.has(key)) throw new Error(`备份中的 ${store} 存在重复 ${keyField}：${key}`);
+    map.set(key, row);
   }
   return map;
 }
@@ -24,6 +25,8 @@ export function validateBackupBundle(bundle, { requireAssetBlobs = true } = {}) 
   const tags = indexUnique(rows.tags, 'tags');
   indexUnique(rows.fieldDefinitions, 'fieldDefinitions');
   indexUnique(rows.savedViews, 'savedViews');
+  indexUnique(rows.meta, 'meta', 'key');
+  indexUnique(rows.syncMeta, 'syncMeta', 'key');
 
   for (const category of categories.values()) {
     if (category.parentId && !categories.has(category.parentId)) {
