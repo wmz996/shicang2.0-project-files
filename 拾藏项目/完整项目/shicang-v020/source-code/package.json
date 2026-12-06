@@ -4,6 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@zip.js/zip.js": "2.25.1"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.9"
   }
 }
