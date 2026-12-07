@@ -78,6 +78,7 @@ const state = {
 };
 let toastTimer = null;
 let renderToken = 0;
+let fieldTemplateImportMode = 'merge';
 const thumbUrls = new Map();
 const fullUrls = new Map();
 
@@ -1261,7 +1262,7 @@ async function exportFieldTemplate() {
   downloadBlob(blob, `米仓-栏目模板-${today()}.json`);
   toast('栏目模板已导出');
 }
-async function importFieldTemplate(file) {
+async function importFieldTemplate(file, mode = 'merge') {
   if (!file) return;
   try {
     const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
@@ -1279,17 +1280,22 @@ async function importFieldTemplate(file) {
     if (!raw || !Array.isArray(raw.fields)) throw new Error('文件中没有有效的栏目定义');
     const incoming = normalizeFieldDefinitions(raw);
     const merged = mergeFieldDefinitions(state.fieldDefinitions, incoming);
+    const replacementCount = incoming.fields.filter(field => field.kind === 'custom').length;
     const accepted = await askConfirm(
-      `将补充 ${merged.added} 个栏目定义；发现 ${merged.conflicts} 项 ID 或名称冲突时保留本机定义。不会删除现有栏目或资料值。是否继续？`,
-      '合并栏目模板',
+      mode === 'replace'
+        ? `将用文件中的模板替换本机模板（包含 ${replacementCount} 个自定义栏目）。不会删除任何资料值；未匹配的历史字段仍会保留为其他字段。是否继续？`
+        : `将补充 ${merged.added} 个栏目定义；发现 ${merged.conflicts} 项 ID 或名称冲突时保留本机定义。不会删除现有栏目或资料值。是否继续？`,
+      mode === 'replace' ? '替换模板' : '合并栏目模板',
     );
     if (!accepted) return;
-    state.fieldDefinitions = merged.definitions || normalizeFieldDefinitions({});
+    state.fieldDefinitions = mode === 'replace' ? incoming : (merged.definitions || normalizeFieldDefinitions({}));
     await setMeta('fieldDefinitions', state.fieldDefinitions);
     renderFieldDefinitions();
     renderFieldNames();
     renderFilterGroups();
-    toast(`模板已合并：新增 ${merged.added} 项，冲突 ${merged.conflicts} 项`);
+    toast(mode === 'replace'
+      ? `模板已替换：${replacementCount} 个自定义栏目`
+      : `模板已合并：新增 ${merged.added} 项，冲突 ${merged.conflicts} 项`);
   } catch (error) {
     toast(`导入模板失败：${error.message}`, 4200, 'error');
   }
@@ -3491,10 +3497,17 @@ function bindEvents() {
   $('#edit-editor-layout').onclick = openEditorLayoutDialog;
   $('#add-field-definition').onclick = () => openFieldDefinitionDialog();
   $('#export-field-template').onclick = exportFieldTemplate;
-  $('#import-field-template').onclick = () => $('#field-template-file').click();
+  $('#import-field-template').onclick = () => {
+    fieldTemplateImportMode = 'merge';
+    $('#field-template-file').click();
+  };
+  $('#replace-field-template').onclick = () => {
+    fieldTemplateImportMode = 'replace';
+    $('#field-template-file').click();
+  };
   $('#field-template-file').onchange = event => {
     const file = event.target.files?.[0];
-    if (file) importFieldTemplate(file);
+    if (file) importFieldTemplate(file, fieldTemplateImportMode);
     event.target.value = '';
   };
   $('#field-definition-list').addEventListener('click', event => {
@@ -3759,11 +3772,12 @@ async function boot() {
   if (Array.isArray(savedLayout)) state.editorHidden = new Set(savedLayout);
   renderLayoutSummary();
   await refresh();
-  state.fieldDefinitions = migrateLegacyFieldDefinitions({
-    definitions: savedFieldDefinitions,
-    fieldNames: state.fieldNames,
-    records: state.records,
-  });
+  state.fieldDefinitions = savedFieldDefinitions && Array.isArray(savedFieldDefinitions.fields)
+    ? normalizeFieldDefinitions(savedFieldDefinitions)
+    : migrateLegacyFieldDefinitions({
+        fieldNames: state.fieldNames,
+        records: state.records,
+      });
   await setMeta('fieldDefinitions', state.fieldDefinitions);
   renderFieldNames();
   renderAll();
