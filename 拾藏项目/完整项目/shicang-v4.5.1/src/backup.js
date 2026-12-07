@@ -5,7 +5,8 @@ import {
 } from './db.js';
 import {
   APP_VERSION, FORMAT_VERSION, uid, now, normalizeRecord, normalizeAsset,
-  normalizeCategory, normalizeTag, safeHttpUrl, extOf, today, formatSize,
+  normalizeCategory, normalizeTag, normalizeFieldDefinitions, mergeFieldDefinitions,
+  safeHttpUrl, extOf, today, formatSize,
 } from './model.js';
 import { buildZip, readZip, sha256 } from './zip.js';
 import { planMerge, pickBlobs, normalizeMode } from './merge.js';
@@ -25,10 +26,24 @@ export const PART_SIZES = [
 const SINGLE_PART_LIMIT = 2 * 1024 * 1024 * 1024;
 
 async function loadData() {
-  const [records, categories, tags, assets] = await Promise.all([
-    getAll('records'), getAll('categories'), getAll('tags'), getAllAssets(),
+  const [records, categories, tags, assets, fieldDefinitions] = await Promise.all([
+    getAll('records'), getAll('categories'), getAll('tags'), getAllAssets(), getMeta('fieldDefinitions'),
   ]);
-  return { records, categories, tags, assets };
+  return { records, categories, tags, assets, fieldDefinitions };
+}
+
+function fieldDefinitionsForRecords(raw, records) {
+  const definitions = normalizeFieldDefinitions(raw || {});
+  const ids = new Set((records || []).flatMap(record =>
+    (record.fields || []).map(field => field.fieldId).filter(Boolean)));
+  const names = new Set((records || []).flatMap(record =>
+    (record.fields || []).map(field => field.name).filter(Boolean)));
+  return {
+    schemaVersion: 1,
+    fields: definitions.fields.filter(field =>
+      field.kind === 'builtin' || ids.has(field.id) || names.has(field.name)
+      || (field.legacyNames || []).some(name => names.has(name))),
+  };
 }
 
 function referencedAssets(records, assets) {
@@ -109,6 +124,7 @@ export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress =
         categories: index === 0 ? data.categories.length : 0,
         tags: index === 0 ? data.tags.length : 0,
         assets: assetMeta.length,
+        fieldDefinitions: index === 0 ? (data.fieldDefinitions?.fields?.length || 0) : 0,
       },
       assetBytes: assetMeta.reduce((s, a) => s + a.size, 0),
       part: { index: index + 1, total: totalParts },
@@ -122,6 +138,7 @@ export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress =
       entries.push({ name: 'records.json', data: jsonBytes(data.records) });
       entries.push({ name: 'categories.json', data: jsonBytes(data.categories) });
       entries.push({ name: 'tags.json', data: jsonBytes(data.tags) });
+      entries.push({ name: 'field-definitions.json', data: jsonBytes(normalizeFieldDefinitions(data.fieldDefinitions || {})) });
       entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
     }
 
@@ -191,6 +208,7 @@ export async function exportRecords(ids, { onProgress = () => {} } = {}) {
   entries.push({ name: 'records.json', data: jsonBytes(records) });
   entries.push({ name: 'categories.json', data: jsonBytes(categories) });
   entries.push({ name: 'tags.json', data: jsonBytes(tags) });
+  entries.push({ name: 'field-definitions.json', data: jsonBytes(fieldDefinitionsForRecords(data.fieldDefinitions, records)) });
   entries.push({ name: 'assets.json', data: jsonBytes(assetMeta) });
   entries.push({ name: 'checksums.json', data: jsonBytes(checksums) });
   entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
@@ -206,6 +224,7 @@ export async function exportJson() {
   const doc = {
     format: 'shicang-backup-json', formatVersion: FORMAT_VERSION, appVersion: APP_VERSION,
     createdAt: now(), records: data.records, categories: data.categories, tags: data.tags,
+    fieldDefinitions: normalizeFieldDefinitions(data.fieldDefinitions || {}),
     assets: data.assets.map(({ ...a }) => a),
   };
   const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
@@ -346,15 +365,17 @@ async function parseOneZip(file, onProgress) {
     : '';
   const partIndex = manifest.part?.index || 1;
   const partTotal = manifest.part?.total || 1;
-  let records = [], categories = [], tags = [];
+  let records = [], categories = [], tags = [], fieldDefinitions = null;
   if (partIndex === 1 && files.has('records.json')) {
     records = JSON.parse(await files.get('records.json').text());
     categories = files.has('categories.json') ? JSON.parse(await files.get('categories.json').text()) : [];
     tags = files.has('tags.json') ? JSON.parse(await files.get('tags.json').text()) : [];
+    fieldDefinitions = files.has('field-definitions.json')
+      ? JSON.parse(await files.get('field-definitions.json').text()) : null;
   }
   const assetMeta = files.has('assets.json') ? JSON.parse(await files.get('assets.json').text()) : [];
   const checksums = files.has('checksums.json') ? JSON.parse(await files.get('checksums.json').text()) : {};
-  return { manifest, partIndex, partTotal, records, categories, tags, assetMeta, checksums, files, versionNote: versionGap };
+  return { manifest, partIndex, partTotal, records, categories, tags, fieldDefinitions, assetMeta, checksums, files, versionNote: versionGap };
 }
 
 export async function prepareImport(fileList, { verify = true, skipAssets = false, mode = 'merge', onProgress = () => {} } = {}) {
@@ -405,6 +426,7 @@ async function prepareImportInner(files, { verify, skipAssets, mode, onProgress 
         records: (doc.records || []).map(normalizeRecord),
         categories: (doc.categories || []).map(normalizeCategory),
         tags: (doc.tags || []).map(normalizeTag),
+        fieldDefinitions: doc.fieldDefinitions || null,
         assets: [], blobs: new Map(),
       };
       report.notes.push('这是 JSON 数据备份，不包含原始附件；重新导入后可保留记录与元数据。');
@@ -463,6 +485,7 @@ async function prepareImportInner(files, { verify, skipAssets, mode, onProgress 
   const records = head.records.map(normalizeRecord);
   const categories = head.categories.map(normalizeCategory);
   const tags = head.tags.map(normalizeTag);
+  const fieldDefinitions = head.fieldDefinitions || null;
   const assets = [];
   const blobs = new Map();
   const thumbs = new Map();
@@ -515,7 +538,7 @@ async function prepareImportInner(files, { verify, skipAssets, mode, onProgress 
   if (skipAssets) {
     // 「只导入数据」：不写附件，记录保留但会丢失文件引用，用于救急。
     return reconcile({
-      records, categories, tags, assets: [], blobs: new Map(), thumbs: new Map(), legacy: false,
+      records, categories, tags, fieldDefinitions, assets: [], blobs: new Map(), thumbs: new Map(), legacy: false,
     }, {
       legacy: false, conflicts: [],
       notes: ['这次只导入了记录和元数据，图片视频没有导入。', ...warnings],
@@ -523,7 +546,7 @@ async function prepareImportInner(files, { verify, skipAssets, mode, onProgress 
     }, { mode });
   }
   return reconcile({
-    records, categories, tags, assets, blobs, thumbs, legacy: false,
+    records, categories, tags, fieldDefinitions, assets, blobs, thumbs, legacy: false,
   }, { legacy: false, conflicts: [], notes: warnings, warnings }, { mode });
 }
 
@@ -545,6 +568,7 @@ async function reconcile(incoming, report, { mode = 'merge' } = {}) {
       records: plan.records,
       categories: plan.categories,
       tags: plan.tags,
+      fieldDefinitions: incoming.fieldDefinitions || null,
       assets: plan.assets,
       blobs: pickBlobs(incoming, plan),
     },
@@ -564,7 +588,7 @@ async function reconcile(incoming, report, { mode = 'merge' } = {}) {
 }
 
 // 这些 meta 属于界面偏好，整库恢复时不跟着备份走。
-const UI_META_KEYS = ['appearance', 'shortcuts', 'filterGroups', 'fieldNames', 'editorBlocks', 'viewPrefs'];
+const UI_META_KEYS = ['appearance', 'shortcuts', 'filterGroups', 'fieldNames', 'fieldDefinitions', 'editorBlocks', 'viewPrefs'];
 
 export async function commitPreparedImport(prepared) {
   const mode = normalizeMode(prepared?.report?.mode || prepared?.mode || 'merge');
