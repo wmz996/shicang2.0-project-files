@@ -6,7 +6,7 @@ import {
 import {
   APP_VERSION, FORMAT_VERSION, TYPES, STATUS, RIGHTS, SORTS, uid, now, today, newRecord,
   normalizeRecord, normalizeCategory, normalizeTag, normalizeAsset, normalizeTagList, resolveTextPayload,
-  normalizeFieldDefinition, normalizeFieldDefinitions, migrateLegacyFieldDefinitions, FIELD_TYPES,
+  normalizeFieldDefinition, normalizeFieldDefinitions, migrateLegacyFieldDefinitions, mergeFieldDefinitions, FIELD_TYPES,
   formatSize, dateLabel, timeLabel, safeHttpUrl, extOf, cleanText,
 } from './model.js';
 import {
@@ -15,7 +15,7 @@ import {
 } from './backup.js';
 import { snapshotInfo, restoreSnapshot, dropSnapshot } from './safety.js';
 import { DOC_SECTIONS, docAsMarkdown, allDocsMarkdown } from './docs.js';
-import { sha256, buildZip } from './zip.js';
+import { sha256, buildZip, readZip } from './zip.js';
 import {
   downloadBlob, saveBlob, canShareFiles, shareFiles, prepareShareFiles, sharePreparedFiles, shareSupport, shareText, saveBlobsToFolder,
 } from './platform.js';
@@ -1250,6 +1250,51 @@ function openFieldDefinitionDialog(id = null) {
   dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 120));
   dialog.showModal();
 }
+async function exportFieldTemplate() {
+  const document = {
+    format: 'micang-field-template',
+    schemaVersion: 1,
+    exportedAt: now(),
+    fieldDefinitions: normalizeFieldDefinitions(state.fieldDefinitions),
+  };
+  const blob = new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' });
+  downloadBlob(blob, `米仓-栏目模板-${today()}.json`);
+  toast('栏目模板已导出');
+}
+async function importFieldTemplate(file) {
+  if (!file) return;
+  try {
+    const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    let raw;
+    if (head[0] === 0x50 && head[1] === 0x4B) {
+      const entries = await readZip(file);
+      if (!entries.has('field-definitions.json')) {
+        throw new Error('这个 ZIP 中没有栏目模板；请选择完整备份的第 1 卷或所选资料包。');
+      }
+      raw = JSON.parse(await entries.get('field-definitions.json').text());
+    } else {
+      const document = JSON.parse(await file.text());
+      raw = document.fieldDefinitions || document;
+    }
+    if (!raw || !Array.isArray(raw.fields)) throw new Error('文件中没有有效的栏目定义');
+    const incoming = normalizeFieldDefinitions(raw);
+    const merged = mergeFieldDefinitions(state.fieldDefinitions, incoming);
+    const accepted = await askConfirm(
+      `将补充 ${merged.added} 个栏目定义；发现 ${merged.conflicts} 项 ID 或名称冲突时保留本机定义。不会删除现有栏目或资料值。是否继续？`,
+      '合并栏目模板',
+    );
+    if (!accepted) return;
+    state.fieldDefinitions = merged.definitions || normalizeFieldDefinitions({});
+    await setMeta('fieldDefinitions', state.fieldDefinitions);
+    renderFieldDefinitions();
+    renderFieldNames();
+    renderFilterGroups();
+    toast(`模板已合并：新增 ${merged.added} 项，冲突 ${merged.conflicts} 项`);
+  } catch (error) {
+    toast(`导入模板失败：${error.message}`, 4200, 'error');
+  }
+}
+
 async function archiveFieldDefinition(id, archived) {
   const field = fieldDefinitionForId(id);
   if (!field || field.kind === 'builtin') return;
@@ -3444,6 +3489,13 @@ function bindEvents() {
   });
   $('#edit-editor-layout').onclick = openEditorLayoutDialog;
   $('#add-field-definition').onclick = () => openFieldDefinitionDialog();
+  $('#export-field-template').onclick = exportFieldTemplate;
+  $('#import-field-template').onclick = () => $('#field-template-file').click();
+  $('#field-template-file').onchange = event => {
+    const file = event.target.files?.[0];
+    if (file) importFieldTemplate(file);
+    event.target.value = '';
+  };
   $('#field-definition-list').addEventListener('click', event => {
     const edit = event.target.closest('[data-field-edit]');
     const archive = event.target.closest('[data-field-archive]');
