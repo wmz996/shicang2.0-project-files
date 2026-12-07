@@ -613,6 +613,11 @@ export async function commitPreparedImport(prepared) {
       const incomingMeta = (Array.isArray(bundle.meta) ? bundle.meta : []).filter(row => row?.key && !UI_META_KEYS.includes(row.key));
       const metaMap = new Map(keepMeta.map(row => [row.key, row]));
       for (const row of incomingMeta) metaMap.set(row.key, row);
+      if (bundle.fieldDefinitions) {
+        const merged = mergeFieldDefinitions(metaMap.get('fieldDefinitions')?.value, bundle.fieldDefinitions);
+        if (merged.definitions) metaMap.set('fieldDefinitions', { key: 'fieldDefinitions', value: merged.definitions });
+        if (merged.conflicts) prepared.report.notes.push(`字段模板有 ${merged.conflicts} 项冲突，已保留本机定义；未自动覆盖。`);
+      }
       await replaceStores({
         records: bundle.records, categories: bundle.categories, tags: bundle.tags,
         assets: bundle.assets, meta: [...metaMap.values()],
@@ -652,6 +657,21 @@ export async function commitPreparedImport(prepared) {
     wrapped.stage = '写入';
     wrapped.quota = quota;
     throw wrapped;
+  }
+  if (bundle.fieldDefinitions) {
+    try {
+      const current = await getMeta('fieldDefinitions');
+      const merged = mergeFieldDefinitions(current, bundle.fieldDefinitions);
+      if (merged.definitions) await setMeta('fieldDefinitions', merged.definitions);
+      if (merged.conflicts) prepared.report.notes.push(`字段模板有 ${merged.conflicts} 项冲突，已保留本机定义；未自动覆盖。`);
+    } catch (error) {
+      if (written) {
+        try { await undoImport(written); } catch { /* 后续检查与修复可定位未撤销的导入项 */ }
+      }
+      const wrapped = new Error(`字段模板写入失败：${error?.message || error}。本次记录导入已尝试撤销。`);
+      wrapped.stage = '写入';
+      throw wrapped;
+    }
   }
   return prepared.report;
 }
