@@ -2871,7 +2871,7 @@ function bindEvents() {
       const definition = parsed?.fieldId
         ? fieldDefinitionForId(parsed.fieldId)
         : fieldDefinitionForName(parsed?.name);
-      if (definition && !definition.shortcutEligible) {
+      if (definition && (definition.archived || !definition.shortcutEligible)) {
         toast(`栏目「${definition.name}」未允许保存为快捷入口`, 3200, 'error');
         return;
       }
