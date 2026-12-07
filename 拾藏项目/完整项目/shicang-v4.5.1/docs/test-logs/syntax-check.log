@@ -1,0 +1,14 @@
+CHECK src/app.js
+CHECK src/backup.js
+CHECK src/db.js
+CHECK src/docs.js
+CHECK src/importer.js
+CHECK src/media.js
+CHECK src/merge.js
+CHECK src/model.js
+CHECK src/platform.js
+CHECK src/safety.js
+CHECK src/zip.js
+CHECK tests/merge.test.js
+CHECK tests/model.test.js
+CHECK tests/zip.test.js
