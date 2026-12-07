@@ -70,6 +70,21 @@ jobs:
           console.log('All local static imports resolve.');
           NODE
 
+      - name: Build isolated review ZIP
+        if: success()
+        shell: bash
+        run: |
+          cd "拾藏项目/完整项目/shicang-v4.5.1"
+          zip -qr "$GITHUB_WORKSPACE/micang-4.5.1-review.zip" .
+
+      - name: Upload review ZIP artifact (not a release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: micang-4.5.1-review-build
+          path: micang-4.5.1-review.zip
+          retention-days: 14
+
       - name: Commit test logs to the same review branch
         if: always()
         shell: bash
