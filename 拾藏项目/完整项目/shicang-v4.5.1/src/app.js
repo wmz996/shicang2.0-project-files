@@ -579,24 +579,46 @@ function syncFilterInputs() {
 
 const BUILTIN_FILTER_FIELDS = ['标题', '媒体类型', '作者 / 创作者', '来源平台', '分类', '标签', '系列 / 作品', '状态', '发现日期'];
 function allFieldNames() {
-  const names = new Set([...BUILTIN_FILTER_FIELDS, ...state.fieldNames.filter(Boolean)]);
-  for (const r of state.records.filter(isLive)) {
-    for (const f of r.fields || []) if (f.name) names.add(f.name);
+  const definitions = state.fieldDefinitions?.fields || [];
+  const names = new Set();
+  for (const field of definitions) {
+    if (field.archived || !field.filterable) continue;
+    names.add(field.name);
+    for (const alias of field.legacyNames || []) names.add(alias);
   }
-  return [...names];
+  for (const name of state.fieldNames || []) {
+    const definition = fieldDefinitionForName(name);
+    if (!definition || (!definition.archived && definition.filterable)) names.add(name);
+  }
+  for (const record of state.records.filter(isLive)) {
+    for (const field of record.fields || []) {
+      const definition = field.fieldId ? fieldDefinitionForId(field.fieldId) : fieldDefinitionForName(field.name);
+      if (definition) {
+        if (!definition.archived && definition.filterable) names.add(definition.name);
+      } else if (field.name) names.add(field.name);
+    }
+  }
+  if (!definitions.length) for (const name of BUILTIN_FILTER_FIELDS) names.add(name);
+  return [...names].filter(Boolean);
 }
 function valuesForRecordField(record, name) {
+  const definition = fieldDefinitionForName(name);
+  const key = definition?.storageKey;
   const c = record.content || {};
-  if (name === '标题') return [record.title];
-  if (name === '媒体类型') return [TYPES[record.type]?.short || record.type];
-  if (name === '作者 / 创作者') return [record.author];
-  if (name === '来源平台') return [record.source];
-  if (name === '分类') return [categoryPath(catOf(record.categoryId))];
-  if (name === '标签') return (record.tagIds || []).map(id => tagOf(id)?.name || '');
-  if (name === '系列 / 作品') return [c.series];
-  if (name === '状态') return [STATUS.find(item => item[0] === c.status)?.[1] || ''];
-  if (name === '发现日期') return [c.foundAt];
-  return (record.fields || []).filter(field => field.name === name).map(field => field.value);
+  if (key === 'title' || name === '标题') return [record.title];
+  if (key === 'type' || name === '媒体类型') return [TYPES[record.type]?.short || record.type];
+  if (key === 'author' || name === '作者 / 创作者') return [record.author];
+  if (key === 'source' || name === '来源平台') return [record.source];
+  if (key === 'categoryId' || name === '分类') return [categoryPath(catOf(record.categoryId))];
+  if (key === 'tagIds' || name === '标签') return (record.tagIds || []).map(id => tagOf(id)?.name || '');
+  if (key === 'content.series' || name === '系列 / 作品') return [c.series];
+  if (key === 'content.status' || name === '状态') return [STATUS.find(item => item[0] === c.status)?.[1] || ''];
+  if (key === 'content.foundAt' || name === '发现日期') return [c.foundAt];
+  const names = new Set([name, ...(definition?.legacyNames || [])]);
+  if (definition) names.add(definition.name);
+  return (record.fields || []).filter(field =>
+    (definition && field.fieldId === definition.id) || names.has(field.name)
+  ).map(field => field.value);
 }
 function fieldValuesOf(name, excludeGroupIndex = -1) {
   const base = state.records.filter(isLive).filter(record => {
@@ -666,12 +688,20 @@ function slotValueAt(groupIndex) {
 }
 function parseFieldValue(raw) {
   if (!raw) return null;
+  let key = '', value = '';
   try {
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return { name: parsed[0], value: parsed[1] };
-  } catch { /* 兼容旧格式 */ }
-  const [name, value] = String(raw).split('\u0000');
-  return { name, value };
+    if (Array.isArray(parsed)) [key, value] = parsed;
+    else throw new Error('legacy');
+  } catch {
+    [key, value] = String(raw).split('\u0000');
+  }
+  const definition = fieldDefinitionForId(String(key)) || fieldDefinitionForName(String(key));
+  return {
+    fieldId: definition?.id || '',
+    name: definition?.name || String(key || ''),
+    value: String(value ?? ''),
+  };
 }
 function recordHasFieldValue(record, raw) {
   const parsed = parseFieldValue(raw);
@@ -680,7 +710,7 @@ function recordHasFieldValue(record, raw) {
   return parsed.value === '*' ? values.length > 0 : values.includes(String(parsed.value));
 }
 // 字段筛选值统一用 JSON 数组存：字段名里可能有分隔符，而 NUL 经过 innerHTML 会被浏览器改成 U+FFFD。
-function encodeFieldValue(name, value) { return JSON.stringify([name, String(value)]); }
+function encodeFieldValue(name, value) { const definition = fieldDefinitionForName(name); return JSON.stringify([definition?.id || name, String(value)]); }
 function fieldValueLabel(raw) {
   const parsed = parseFieldValue(raw);
   if (!parsed) return '自定义字段';
