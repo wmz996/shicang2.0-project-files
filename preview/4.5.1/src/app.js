@@ -39,7 +39,7 @@ const DEFAULT_SHORTCUTS = [
 ];
 
 // 六组筛选：两行三列，顺序和显示字段都能改。
-const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'rights', 'sort', 'tag'];
+const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'field', 'sort', 'tag'];
 export const FILTER_DIMENSIONS = {
   type: { label: '类型' }, category: { label: '分类' }, status: { label: '状态' },
   rights: { label: '版权' }, sort: { label: '排序' }, tag: { label: '标签' },
@@ -570,21 +570,37 @@ function syncFilterInputs() {
   renderFilterGroups();
 }
 
+const BUILTIN_FILTER_FIELDS = ['标题', '媒体类型', '作者 / 创作者', '来源平台', '分类', '标签', '系列 / 作品', '状态', '发现日期'];
 function allFieldNames() {
-  const names = new Set(state.fieldNames.filter(Boolean));
+  const names = new Set([...BUILTIN_FILTER_FIELDS, ...state.fieldNames.filter(Boolean)]);
   for (const r of state.records.filter(isLive)) {
     for (const f of r.fields || []) if (f.name) names.add(f.name);
   }
   return [...names];
 }
-// 自定义字段筛选拆成「先选字段名，再选值」两步。
-// 原来把字段名和值拼成一条长列表，字段一多就要翻半天，组合数量还会爆炸。
-function fieldValuesOf(name) {
+function valuesForRecordField(record, name) {
+  const c = record.content || {};
+  if (name === '标题') return [record.title];
+  if (name === '媒体类型') return [TYPES[record.type]?.short || record.type];
+  if (name === '作者 / 创作者') return [record.author];
+  if (name === '来源平台') return [record.source];
+  if (name === '分类') return [categoryPath(catOf(record.categoryId))];
+  if (name === '标签') return (record.tagIds || []).map(id => tagOf(id)?.name || '');
+  if (name === '系列 / 作品') return [c.series];
+  if (name === '状态') return [STATUS.find(item => item[0] === c.status)?.[1] || ''];
+  if (name === '发现日期') return [c.foundAt];
+  return (record.fields || []).filter(field => field.name === name).map(field => field.value);
+}
+function fieldValuesOf(name, excludeGroupIndex = -1) {
+  const base = state.records.filter(isLive).filter(record => {
+    if (!matchesFilterSlots(record, excludeGroupIndex)) return false;
+    if (state.activeTags.size && ![...state.activeTags].every(id => record.tagIds.includes(id))) return false;
+    return true;
+  });
   const seen = new Set();
-  for (const r of state.records.filter(isLive)) {
-    for (const f of r.fields || []) {
-      if (f.name === name && f.value) seen.add(f.value);
-    }
+  for (const record of base) for (const value of valuesForRecordField(record, name)) {
+    const clean = String(value || '').trim();
+    if (clean && clean.length <= 120) seen.add(clean);
   }
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')).slice(0, 200);
 }
@@ -653,8 +669,8 @@ function parseFieldValue(raw) {
 function recordHasFieldValue(record, raw) {
   const parsed = parseFieldValue(raw);
   if (!parsed || !parsed.name) return true;
-  return (record.fields || []).some(f => f.name === parsed.name
-    && (parsed.value === '*' ? Boolean(f.value) : f.value === parsed.value));
+  const values = valuesForRecordField(record, parsed.name).map(value => String(value || '').trim()).filter(Boolean);
+  return parsed.value === '*' ? values.length > 0 : values.includes(String(parsed.value));
 }
 // 字段筛选值统一用 JSON 数组存：字段名里可能有分隔符，而 NUL 经过 innerHTML 会被浏览器改成 U+FFFD。
 function encodeFieldValue(name, value) { return JSON.stringify([name, String(value)]); }
@@ -664,10 +680,10 @@ function fieldValueLabel(raw) {
   return parsed.value === '*' ? `字段：${parsed.name}（有值即可）`
     : `字段：${parsed.name} = ${String(parsed.value).length > 12 ? `${String(parsed.value).slice(0, 12)}…` : parsed.value}`;
 }
-function matchesFilterSlots(record) {
+function matchesFilterSlots(record, excludeGroupIndex = -1) {
   let ok = true;
   state.filterGroups.forEach((dim, groupIndex) => {
-    if (!ok) return;
+    if (!ok || groupIndex === excludeGroupIndex) return;
     const index = slotIndexOf(groupIndex);
     if (dim === 'tag' && index === 0) return; // 第 1 个标签格由上方标签条统一管
     let value = slotValueAt(groupIndex);
@@ -734,7 +750,7 @@ function filterGroupControl(key, groupIndex) {
     let valuesHtml = '<option value="">先选左边的字段</option>';
     if (parsed.name) {
       const star = encodeFieldValue(parsed.name, '*');
-      const options = fieldValuesOf(parsed.name).map(v => [String(v), String(v).length > 24 ? `${String(v).slice(0, 24)}…` : String(v)]);
+      const options = fieldValuesOf(parsed.name, groupIndex).map(v => [String(v), String(v).length > 24 ? `${String(v).slice(0, 24)}…` : String(v)]);
       const encoded = v => encodeFieldValue(parsed.name, v);
       valuesHtml = `<option value="">所有值</option><option value="${esc(star)}" ${current === star ? 'selected' : ''}>有值即可</option>`
         + options.map(([v, text]) => `<option value="${esc(encoded(v))}" ${current === encoded(v) ? 'selected' : ''}>${esc(text)}</option>`).join('');
@@ -1181,12 +1197,33 @@ function renderChapterList() {
   if (!box) return;
   if (!state.chapters.length) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="chapter-head"><b>${state.chapters.length} 章</b><button type="button" class="text-btn" data-chapter-all>全选</button></div>
+    <div class="chapter-range-pick"><span>按章节范围导入</span><input id="chapter-range-from" type="number" min="1" max="${state.chapters.length}" value="1" aria-label="起始章节"><i>至</i><input id="chapter-range-to" type="number" min="1" max="${state.chapters.length}" value="${state.chapters.length}" aria-label="结束章节"><button type="button" class="small-btn" data-chapter-range>应用</button></div>
     <div class="chapter-scroll">${state.chapters.map((ch, index) => `<label class="chapter-row"><input type="checkbox" data-chapter-toggle="${index}" ${state.chapterPick.has(index) ? 'checked' : ''}><span>${esc(ch.title)}</span><small>${ch.text.length} 字</small></label>`).join('')}</div>`;
 }
 
 /* ---------- 视频保存方式 ---------- */
 function currentVideoMode() {
   return $('input[name="video-mode"]:checked')?.value || 'full';
+}
+function clipTimeSeconds(which) {
+  const parts = $('[data-clip-time]').filter(input => input.dataset.clipTime === which);
+  const get = unit => Number(parts.find(input => input.dataset.unit === unit)?.value) || 0;
+  return get('h') * 3600 + get('m') * 60 + get('s');
+}
+function setClipTimeParts(startSeconds = 0, endSeconds = 8) {
+  for (const [which, total] of [['start', startSeconds], ['end', endSeconds]]) {
+    const safe = Math.max(0, Math.floor(Number(total) || 0));
+    const values = { h: Math.floor(safe / 3600), m: Math.floor((safe % 3600) / 60), s: safe % 60 };
+    for (const input of $('[data-clip-time]').filter(item => item.dataset.clipTime === which)) {
+      input.value = String(values[input.dataset.unit] ?? 0);
+    }
+  }
+  syncClipTimeFields();
+}
+function syncClipTimeFields() {
+  const start = clipTimeSeconds('start'), end = clipTimeSeconds('end');
+  $('#clip-from').value = String(start);
+  $('#clip-length').value = String(Math.max(0, end - start));
 }
 function updateVideoModeFields() {
   const mode = currentVideoMode();
@@ -1202,8 +1239,9 @@ function updateVideoModeFields() {
     $('#clip-range').classList.add('hidden');
   }
   $('#video-mode-hint').textContent = support
-    ? '保存时会显示进度，可以中途取消。截取片段会转成 WebM。'
+    ? '使用 时:分:秒 设置开始和结束位置；例如 01:15:30。截取片段会转成 WebM。'
     : '当前浏览器不能截取片段，但可以只留几张截图。';
+  syncClipTimeFields();
 }
 
 /* ---------- 编辑器 ---------- */
@@ -1384,14 +1422,11 @@ function openEditor(record = null) {
   $('#found-at').value = c.foundAt || '';
   $('#status').value = c.status || 'triage';
   $('#rating').value = String(c.rating || 0);
-  $('#rights').value = c.rights || 'unmarked';
   $('#local-path').value = c.localPath || '';
   $('#image-count').value = c.imageCount ?? '';
   $('#video-count').value = c.videoCount ?? '';
-  $('#quantity-note').value = c.quantityNote || '';
   $('#subjects').value = (c.subjects || []).join(', ');
-  $('#clip-start').value = c.previewClip?.start ?? '';
-  $('#clip-end').value = c.previewClip?.end ?? '';
+  setClipTimeParts(0, 8);
   // 自定义字段（KeePass 风格的具名值，永远可加）
   $('#custom-fields').innerHTML = '';
   for (const field of r.fields || []) addCustomFieldRow(field.name, field.value, field.type);
@@ -1491,6 +1526,13 @@ async function saveEditor(event) {
     if (!await askConfirm(`好像已经存过类似的：${names}。\n继续保存会多出一条，确定吗？`, '仍然保存')) return;
   }
   const saveBtn = $('#save-record');
+  if (currentVideoMode() === 'clip') {
+    syncClipTimeFields();
+    if (clipTimeSeconds('end') <= clipTimeSeconds('start')) {
+      toast('结束位置必须晚于开始位置', 3200, 'error');
+      return;
+    }
+  }
   saveBtn.disabled = true;
 
   const type = $('input[name="type"]:checked').value;
@@ -1500,19 +1542,11 @@ async function saveEditor(event) {
     foundAt: $('#found-at').value,
     status: $('#status').value,
     rating: Number($('#rating').value),
-    rights: $('#rights').value,
     localPath: $('#local-path').value.trim(),
     imageCount: $('#image-count').value === '' ? null : Number($('#image-count').value),
     videoCount: $('#video-count').value === '' ? null : Number($('#video-count').value),
-    quantityNote: $('#quantity-note').value.trim(),
     subjects: $('#subjects').value.split(/[,，]/).map(x => x.trim()).filter(Boolean),
     ...resolveTextPayload($('#text-content').value, state.chapters, state.chapterPick),
-    previewClip: (() => {
-      const start = Number($('#clip-start').value);
-      const end = Number($('#clip-end').value);
-      if (!Number.isFinite(start) && !Number.isFinite(end)) return null;
-      return { start: Number.isFinite(start) ? start : 0, end: Number.isFinite(end) ? end : null };
-    })(),
   };
 
   const tagNames = normalizeTagList($('#tags').value);
@@ -1578,6 +1612,10 @@ async function saveEditor(event) {
         if (isVideo && videoMode === 'clip') {
           const from = Math.max(0, Number($('#clip-from').value) || 0);
           const length = Math.max(1, Number($('#clip-length').value) || 8);
+          const originalVideo = await probeVideo(file);
+          if (originalVideo.duration && from + length > originalVideo.duration + 0.25) {
+            throw new Error('结束位置超过原视频时长（' + formatDuration(originalVideo.duration) + '）');
+          }
           saveBtn.textContent = '截取片段…';
           blob = await clipVideo(file, {
             start: from, end: from + length,
@@ -2609,6 +2647,7 @@ function bindEvents() {
 
   // 编辑器
   $('#record-form').addEventListener('submit', saveEditor);
+  $('#clip-range').addEventListener('input', syncClipTimeFields);
   $('#add-field').onclick = () => { addCustomFieldRow('', ''); };
   $('#custom-fields').addEventListener('input', event => {
     const row = event.target.closest('[data-field-row]');
@@ -2626,12 +2665,19 @@ function bindEvents() {
     event.target.value = '';
   };
   $('#chapter-list').addEventListener('click', event => {
+    const range = event.target.closest('[data-chapter-range]');
+    if (range) {
+      const from = Math.max(1, Number($('#chapter-range-from').value) || 1);
+      const to = Math.min(state.chapters.length, Number($('#chapter-range-to').value) || state.chapters.length);
+      if (to < from) { toast('结束章节不能早于开始章节', 3000, 'error'); return; }
+      state.chapterPick = new Set(Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i));
+      applyChapterPick(); renderChapterList(); return;
+    }
     const toggle = event.target.closest('[data-chapter-toggle]');
     if (toggle) {
       const index = Number(toggle.dataset.chapterToggle);
       state.chapterPick.has(index) ? state.chapterPick.delete(index) : state.chapterPick.add(index);
-      applyChapterPick();
-      renderChapterList();
+      applyChapterPick(); renderChapterList();
     }
     const all = event.target.closest('[data-chapter-all]');
     if (all) { state.chapters.forEach((_, i) => state.chapterPick.add(i)); applyChapterPick(); renderChapterList(); }
@@ -3063,6 +3109,23 @@ function bindEvents() {
     const btn = event.target.closest('[data-preset]');
     if (btn) saveAppearance({ preset: btn.dataset.preset, source: 'preset' });
   });
+  $('#home-wallpaper-source').onchange = () => saveAppearance({ homeSource: $('#home-wallpaper-source').value });
+  $('#home-wallpaper-color').oninput = () => saveAppearance({ homeColor: $('#home-wallpaper-color').value });
+  $('#home-wallpaper-presets').addEventListener('click', event => {
+    const btn = event.target.closest('[data-home-preset]');
+    if (btn) saveAppearance({ homePreset: btn.dataset.homePreset, homeSource: 'preset' });
+  });
+  $('#pick-home-wallpaper').onclick = () => $('#home-wallpaper-file').click();
+  $('#home-wallpaper-file').onchange = async event => {
+    const file = event.target.files[0]; event.target.value = '';
+    if (!file) return;
+    try {
+      const image = await makeWallpaperDataUrl(file);
+      await saveAppearance({ homeImage: image, homeSource: 'custom' });
+      toast('首页背景已更新');
+    } catch (error) { toast(error?.message || '这张图片读不了，换一张试试', 4500, 'error'); }
+  };
+  $('#clear-home-wallpaper').onclick = () => saveAppearance({ homeImage: '', homeSource: 'none' });
   $('#pick-wallpaper').onclick = () => $('#wallpaper-file').click();
   $('#wallpaper-file').onchange = async event => {
     const file = event.target.files[0];
@@ -3079,7 +3142,7 @@ function bindEvents() {
     }
   };
   $('#clear-wallpaper').onclick = () => saveAppearance({ image: '', source: 'none' });
-  $('#reset-appearance').onclick = () => { saveAppearance(appearanceDefaults()); toast('已恢复默认背景'); };
+  $('#reset-appearance').onclick = () => { saveAppearance(appearanceDefaults()); toast('首页与内部背景均已恢复默认'); };
   $('#open-field-help').onclick = openFieldHelp;
   $('#open-field-help-editor').onclick = openFieldHelp;
 
@@ -3238,7 +3301,7 @@ async function boot() {
   await loadShortcuts();
   loadCollapse();
   const savedGroups = await getMeta('filterGroups');
-  if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups;
+  if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups.map(key => key === 'rights' ? 'field' : key);
   const savedTagGroups = await getMeta('tagGroups');
   if (Array.isArray(savedTagGroups) && !state.tagGroups.length) state.tagGroups = savedTagGroups.map(String).filter(Boolean);
   const savedFieldNames = await getMeta('fieldNames');
@@ -3275,12 +3338,13 @@ const WALLPAPER_PRESETS = [
   ['ink', '墨灰', 'linear-gradient(160deg,#e8e6e1,#cfcbc3 50%,#a9a49b)'],
   ['rose', '藕粉', 'linear-gradient(160deg,#f6e3e6,#e9c8cf 50%,#cf9faa)'],
 ];
-function appearanceDefaults() { return { source: 'none', color: '#eef2f6', preset: 'warm', image: '', alpha: 0.92 }; }
+function appearanceDefaults() { return { source: 'none', color: '#eef2f6', preset: 'warm', image: '', alpha: 0.92, homeSource: 'none', homeColor: '#eef2f6', homePreset: 'dusk', homeImage: '' }; }
 function applyAppearance() {
   const a = { ...appearanceDefaults(), ...(state.appearance || {}) };
   const root = document.documentElement;
-  root.style.setProperty('--card-alpha', String(Math.min(1, Math.max(0.65, a.alpha || 0.92))));
+  root.style.setProperty('--card-alpha', String(Math.min(1, Math.max(0.88, a.alpha || 0.92))));
   let image = 'none';
+  let homeImage = 'none';
   // background-image 不认纯色值，包成同色渐变才画得出来（4.4 的纯色壁纸其实是失效的）。
   if (a.source === 'color') {
     const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#eef2f6';
@@ -3288,8 +3352,15 @@ function applyAppearance() {
   }
   else if (a.source === 'preset') image = (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2];
   else if (a.source === 'custom' && a.image) image = `url("${a.image}")`;
+  if (a.homeSource === 'color') {
+    const color = /^#[0-9a-f]{6}$/i.test(a.homeColor || '') ? a.homeColor : '#eef2f6';
+    homeImage = `linear-gradient(${color},${color})`;
+  } else if (a.homeSource === 'preset') homeImage = (WALLPAPER_PRESETS.find(p => p[0] === a.homePreset) || WALLPAPER_PRESETS[2])[2];
+  else if (a.homeSource === 'custom' && a.homeImage) homeImage = `url("${a.homeImage}")`;
   root.style.setProperty('--wallpaper-image', image);
+  root.style.setProperty('--home-wallpaper-image', homeImage);
   document.body.classList.toggle('has-wallpaper', image !== 'none');
+  document.body.classList.toggle('has-home-wallpaper', homeImage !== 'none');
   renderAppearanceControls();
 }
 function renderAppearanceControls() {
@@ -3305,6 +3376,16 @@ function renderAppearanceControls() {
   const presets = $('#wallpaper-presets');
   presets.innerHTML = WALLPAPER_PRESETS.map(([id, name, css]) => `<button type="button" class="preset-chip ${a.preset === id ? 'on' : ''}" data-preset="${id}" style="background:${css}"><span>${name}</span></button>`).join('');
   $('#wallpaper-note').textContent = a.image ? `已选图片（约 ${formatSize(Math.round(a.image.length * 0.75))}）` : '建议选横向、1600px 以内的图片，会自动压缩。';
+  const homeSource = $('#home-wallpaper-source');
+  if (homeSource) {
+    homeSource.value = a.homeSource;
+    $('#home-wallpaper-color-row').hidden = a.homeSource !== 'color';
+    $('#home-wallpaper-preset-row').hidden = a.homeSource !== 'preset';
+    $('#home-wallpaper-custom-row').hidden = a.homeSource !== 'custom';
+    $('#home-wallpaper-color').value = /^#[0-9a-f]{6}$/i.test(a.homeColor || '') ? a.homeColor : '#eef2f6';
+    $('#home-wallpaper-note').textContent = a.homeImage ? `已选图片（约 ${formatSize(Math.round(a.homeImage.length * 0.75))}）` : '建议选横向、1600px 以内的图片，会自动压缩。';
+    $('#home-wallpaper-presets').innerHTML = WALLPAPER_PRESETS.map(([id, name, css]) => `<button type="button" class="preset-chip ${a.homePreset === id ? 'on' : ''}" data-home-preset="${id}" style="background:${css}"><span>${name}</span></button>`).join('');
+  }
   const preview = $('#wallpaper-preview');
   preview.style.background = a.source === 'none' ? 'var(--paper-2)' : (a.source === 'custom' && a.image ? `url("${a.image}") center/cover` : (a.source === 'color' ? a.color : (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2]));
 }

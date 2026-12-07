@@ -113,7 +113,7 @@
       <div class="manage-grid">
         <section class="panel">
           <div class="panel-head">
-            <div><h2>分类目录</h2><p>可以一直往下分层；任何一级都能直接收录。</p></div>
+            <div><h2>分类目录</h2><p>回答「它主要属于什么」；例如 图片 → 人像写真 → Cosplay。每条收藏只需选一个主要归属。</p></div>
             <button class="small-btn" id="add-category">＋ 添加</button>
           </div>
           <div class="manage-tools"><button class="text-btn" id="collapse-all-categories">全部收起</button><button class="text-btn" id="expand-all-categories">全部展开</button></div>
@@ -121,7 +121,7 @@
         </section>
         <section class="panel">
           <div class="panel-head">
-            <div><h2>标签</h2><p>标签分组可以像文件夹一样多层嵌套，标签放在最里面一层。</p></div>
+            <div><h2>标签</h2><p>标签分组只是管理标签的文件夹。标签可横向组合，例如夜景、特写、暖色调；不必和分类树重复。</p></div>
             <div class="head-actions"><button class="small-btn" id="add-tag-group">＋ 分组</button><button class="small-btn" id="add-tag">＋ 标签</button></div>
           </div>
           <div class="manage-tools"><button class="text-btn" id="collapse-all-tags">全部收起</button><button class="text-btn" id="expand-all-tags">全部展开</button></div>
@@ -235,10 +235,24 @@
         </label>
 
         <div class="panel-head">
-          <div><h2>背景与卡片</h2><p>壁纸只铺在最底层，卡片、列表、面板保持独立的浅底，文字始终清楚。</p></div>
+          <div><h2>首页背景</h2><p>只影响资料库首页；图片预览内容本身不加遮罩。</p></div>
+        </div>
+        <label class="setting-row"><span>首页背景来源<small>仅保存在当前设备，不进入收藏备份</small></span>
+          <select id="home-wallpaper-source">
+            <option value="none">使用默认背景</option><option value="color">纯色</option><option value="preset">内置渐变</option><option value="custom">自己的图片</option>
+          </select>
+        </label>
+        <div class="wallpaper-extra" id="home-wallpaper-color-row" hidden><span>首页背景色</span><input type="color" id="home-wallpaper-color" value="#eef2f6"></div>
+        <div class="wallpaper-extra" id="home-wallpaper-preset-row" hidden><span>首页渐变</span><div class="preset-list" id="home-wallpaper-presets"></div></div>
+        <div class="wallpaper-extra" id="home-wallpaper-custom-row" hidden>
+          <button class="small-btn" id="pick-home-wallpaper">选择首页图片</button><button class="ghost-btn" id="clear-home-wallpaper">清除首页图片</button>
+          <input id="home-wallpaper-file" type="file" accept="image/*" hidden><small id="home-wallpaper-note" class="hint"></small>
+        </div>
+        <div class="panel-head" style="margin-top:14px">
+          <div><h2>内部页面背景</h2><p>分类标签、数据中心、设置等页面共用；搜索、快捷入口、筛选、标签等操作区采用局部半透明底板。</p></div>
           <button class="small-btn" id="reset-appearance">恢复默认</button>
         </div>
-        <label class="setting-row"><span>背景来源<small>不影响收藏数据，也不会被备份带走</small></span>
+        <label class="setting-row"><span>内部背景来源<small>不影响收藏数据，也不会被备份带走</small></span>
           <select id="wallpaper-source">
             <option value="none">不设壁纸</option>
             <option value="color">纯色</option>
@@ -259,10 +273,10 @@
           <input id="wallpaper-file" type="file" accept="image/*" hidden>
           <small id="wallpaper-note" class="hint"></small>
         </div>
-        <label class="setting-row"><span>卡片底色强度<small>越高越实；调低会透出壁纸，但最低也保证文字清楚</small></span>
-          <input type="range" id="card-strength" min="65" max="100" step="1" value="92">
+        <label class="setting-row"><span>内容底板不透明度<small>保持文字清晰，同时适度透出背景</small></span>
+          <input type="range" id="card-strength" min="88" max="100" step="1" value="92">
         </label>
-        <div class="wallpaper-preview" id="wallpaper-preview"><span>预览：卡片上的文字会保持清晰</span></div>
+        <div class="wallpaper-preview" id="wallpaper-preview"><span>预览：局部半透明面板与文字对比度</span></div>
       </section>
 
       <section class="panel" data-settings="shortcuts" data-settings-title="快捷入口" data-settings-desc="搜索框下面那排按钮，一点直达常用视图">
@@ -400,8 +414,18 @@
           <label class="radio-line"><input type="radio" name="video-mode" value="full" checked><span><b>原样保存</b><small>完整文件，质量最好，占空间最多</small></span></label>
           <label class="radio-line"><input type="radio" name="video-mode" value="clip"><span><b>只留一小段</b><small id="clip-support-note">截取指定秒数，转成 WebM</small></span></label>
           <div class="clip-range hidden" id="clip-range">
-            <label class="field"><span>从第几秒开始</span><input id="clip-from" type="number" min="0" step="0.1" inputmode="decimal" value="0"></label>
-            <label class="field"><span>留多少秒</span><input id="clip-length" type="number" min="1" max="600" step="1" inputmode="numeric" value="8"></label>
+            <label class="field"><span>开始位置（时 : 分 : 秒）</span><span class="timecode-inputs">
+              <input type="number" min="0" max="99" value="0" data-clip-time="start" data-unit="h" aria-label="开始小时"><i>:</i>
+              <input type="number" min="0" max="59" value="0" data-clip-time="start" data-unit="m" aria-label="开始分钟"><i>:</i>
+              <input type="number" min="0" max="59" value="0" data-clip-time="start" data-unit="s" aria-label="开始秒">
+            </span></label>
+            <label class="field"><span>结束位置（时 : 分 : 秒）</span><span class="timecode-inputs">
+              <input type="number" min="0" max="99" value="0" data-clip-time="end" data-unit="h" aria-label="结束小时"><i>:</i>
+              <input type="number" min="0" max="59" value="0" data-clip-time="end" data-unit="m" aria-label="结束分钟"><i>:</i>
+              <input type="number" min="0" max="59" value="8" data-clip-time="end" data-unit="s" aria-label="结束秒">
+            </span></label>
+            <input id="clip-from" type="hidden" value="0"><input id="clip-length" type="hidden" value="8">
+            <p class="hint timecode-hint">例如 01:15:30 表示 1 小时 15 分 30 秒；结束位置必须晚于开始位置，且不能超过原视频时长。</p>
           </div>
           <label class="radio-line"><input type="radio" name="video-mode" value="frames"><span><b>只留几张截图</b><small>不存视频，按时间均匀抽图</small></span></label>
           <label class="field hidden" id="frame-count-field"><span>抽几张</span><input id="frame-count" type="number" min="1" max="24" value="3" inputmode="numeric"></label>
@@ -413,7 +437,7 @@
         <span>文本内容</span>
         <div class="text-import">
           <button type="button" class="ghost-btn" id="import-text">导入 txt / md / html / epub / docx</button>
-          <span class="hint" id="text-import-note">电子书会按章节拆开，可以只留其中几章。</span>
+          <span class="hint" id="text-import-note">有章节的书可按范围选取；没有章节的文章会整篇导入。</span>
           <input id="text-file" type="file" accept=".txt,.md,.html,.htm,.epub,.docx,.pdf,text/plain" hidden>
         </div>
         <div id="chapter-list" class="chapter-list"></div>
@@ -428,7 +452,7 @@
           <datalist id="tag-group-options"></datalist></label>
 
       <details class="more-fields">
-        <summary>更多信息（状态、评分、作品、本地位置、版权）</summary>
+        <summary>更多信息（状态、评分、作品、本地位置）</summary>
         <div class="details-body">
           <label class="field"><span>作品 / IP</span><input id="series" autocomplete="off"></label>
           <div class="two-fields">
@@ -442,19 +466,16 @@
                 <option value="3">★★★</option><option value="4">★★★★</option><option value="5">★★★★★</option>
               </select>
             </label>
-            <label class="field"><span>版权标记</span><select id="rights"></select></label>
+            <span class="hint">版权等说明可写在下方备注中。</span>
           </div>
           <label class="field"><span>本地位置（文件实际存放位置）</span><input id="local-path" placeholder="Download/收藏/…" autocomplete="off"></label>
           <div class="two-fields">
             <label class="field"><span>图片数量（原始数量）</span><input id="image-count" type="number" min="0" inputmode="numeric"></label>
             <label class="field"><span>视频数量（原始数量）</span><input id="video-count" type="number" min="0" inputmode="numeric"></label>
           </div>
-          <label class="field"><span>数量备注</span><input id="quantity-note" placeholder="例如：100P3V" autocomplete="off"></label>
+          
           <label class="field"><span>出镜者 / 角色（逗号分隔）</span><input id="subjects" placeholder="人物、角色名称" autocomplete="off"></label>
-          <div class="two-fields">
-            <label class="field"><span>预览片段 起（秒）</span><input id="clip-start" type="number" min="0" step="0.1" inputmode="decimal" placeholder="留空为从头"></label>
-            <label class="field"><span>预览片段 止（秒）</span><input id="clip-end" type="number" min="0" step="0.1" inputmode="decimal" placeholder="留空为全片"></label>
-          </div>
+          
         </div>
       </details>
       <p class="hint">附件数量与「原始数量」分开统计：前者是你实际存进来的文件，后者是作品原本的数量。</p>
@@ -467,10 +488,10 @@
         <p class="cf-empty" id="custom-fields-empty">还没有自定义字段。例如：字段名 <b>出版社</b>，值 <b>中华书局</b>；或者字段名 <b>ISBN</b>，值 <b>9787101003048</b>。</p>
         <datalist id="field-name-options"></datalist>
         <button type="button" class="ghost-btn" id="add-field">＋ 添加一个字段</button>
-        <p class="hint">字段名可以复用（会出现在这个下拉列表里），筛选里的「自定义字段」就是按「字段名 + 值」找。</p>
+        <p class="hint">字段适合记录稳定、明确的属性，例如作者、摄影师、出版社、ISBN、服装主题、系列；标签适合记录可横向组合的特征，例如夜景、特写、暖色调。字段名可以复用，也可按「字段名 + 值」筛选。</p>
       </div>
 
-      <label class="field" id="note-field"><span>备注</span><textarea id="note" rows="3" placeholder="补充说明、检索线索……"></textarea></label>
+      <label class="field" id="note-field"><span>备注</span><textarea id="note" rows="3" placeholder="补充说明、检索线索……（例如：版权标注、原始数量、来源补充等）"></textarea></label>
     </div>
     <div class="sheet-foot">
       <button type="button" class="secondary-btn close-editor">取消</button>

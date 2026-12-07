@@ -1,5 +1,8 @@
-米仓 4.5.1 独立在线审查副本
+米仓 4.5.1 独立审查预览
 
-此目录仅用于测试。IndexedDB 名称为 shicang_library_review_451，与正式版 4.5.0 隔离；localStorage 键和 Service Worker 缓存也使用独立前缀。
-
-正式版 4.5.0 位于站点根目录，未修改。
+此目录仅用于体验和测试，不是正式版，不要存放唯一副本。
+数据库名、localStorage 键和 Service Worker 缓存均与 4.5.0 正式版及其它预览隔离。
+本预览对应审查分支 audit/4.5.1-mobile-search-mixed-media。
+最新审查代码提交（包含自动测试日志提交）：1074821c9644cc2b489b7cafc4963fc96f3a93e3
+测试结果：GitHub Actions run 47745882111，31/31 通过。
+4.5.0 正式版和 Release 未修改。
