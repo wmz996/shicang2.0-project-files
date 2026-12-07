@@ -80,7 +80,11 @@ async function parseEpub(file) {
   const manifest = new Map();
   const manifestDetails = new Map();
   for (const item of opf.match(/<item\b[^>]*>/gi) || []) {
-    const attr = key => (item.match(new RegExp(key + '=["\\']([^"\\']+)["\\']', 'i')) || [])[1] || '';
+    const attr = key => {
+      const double = item.match(new RegExp(key + '="([^"]+)"', 'i'));
+      const single = item.match(new RegExp(key + "='([^']+)'", 'i'));
+      return (double || single || [])[1] || '';
+    };
     const id = attr('id');
     const href = attr('href');
     if (id && href) {
