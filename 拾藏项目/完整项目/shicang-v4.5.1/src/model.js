@@ -128,7 +128,7 @@ export function resolveTextPayload(textContent = '', chapters = [], selectedIndi
   return {
     chapters: kept,
     textContent: kept.length
-      ? kept.map(ch => `【${ch.title}】\\n${ch.text}`).join('\\n\\n')
+      ? kept.map(ch => `【${ch.title}】\n${ch.text}`).join('\\n\\n')
       : cleanText(textContent, 400000),
   };
 }
