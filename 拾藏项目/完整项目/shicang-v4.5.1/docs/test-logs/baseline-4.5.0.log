@@ -6,122 +6,122 @@ TAP version 13
 # Subtest: normalizeMode 兼容 4.4 的 restore 名字
 ok 1 - normalizeMode 兼容 4.4 的 restore 名字
   ---
-  duration_ms: 1.790029
+  duration_ms: 0.925062
   ...
 # Subtest: 合并模式：一模一样的记录跳过，同 ID 不同内容另存
 ok 2 - 合并模式：一模一样的记录跳过，同 ID 不同内容另存
   ---
-  duration_ms: 2.688725
+  duration_ms: 2.825181
   ...
 # Subtest: 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
 ok 3 - 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
   ---
-  duration_ms: 0.471451
+  duration_ms: 0.429797
   ...
 # Subtest: 附件哈希相同但本地二进制丢了：这次要把文件写回去
 ok 4 - 附件哈希相同但本地二进制丢了：这次要把文件写回去
   ---
-  duration_ms: 0.209526
+  duration_ms: 0.250728
   ...
 # Subtest: 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
 ok 5 - 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
   ---
-  duration_ms: 0.176747
+  duration_ms: 0.187932
   ...
 # Subtest: 分类父级丢失时降为一级，记录里的无效引用被清掉
 ok 6 - 分类父级丢失时降为一级，记录里的无效引用被清掉
   ---
-  duration_ms: 0.297168
+  duration_ms: 0.938683
   ...
 # Subtest: pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
 ok 7 - pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
   ---
-  duration_ms: 0.53008
+  duration_ms: 0.526141
   ...
 # Subtest: 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
 ok 8 - 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
   ---
-  duration_ms: 0.215866
+  duration_ms: 0.231008
   ...
 # Subtest: 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
 ok 9 - 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
   ---
-  duration_ms: 1.25973
+  duration_ms: 0.284317
   ...
 # Subtest: newRecord 提供完整默认字段
 ok 10 - newRecord 提供完整默认字段
   ---
-  duration_ms: 2.56631
+  duration_ms: 5.319214
   ...
 # Subtest: normalizeRecord 修正非法类型并补齐字段
 ok 11 - normalizeRecord 修正非法类型并补齐字段
   ---
-  duration_ms: 0.313903
+  duration_ms: 0.727235
   ...
 # Subtest: normalizeRecord 过滤重复与非法 ID，保留封面
 ok 12 - normalizeRecord 过滤重复与非法 ID，保留封面
   ---
-  duration_ms: 0.206852
+  duration_ms: 0.360702
   ...
 # Subtest: safeHttpUrl 只允许 http/https
 ok 13 - safeHttpUrl 只允许 http/https
   ---
-  duration_ms: 0.078178
+  duration_ms: 0.170256
   ...
 # Subtest: normalizeTagList 去重、去 \# 与空白
 ok 14 - normalizeTagList 去重、去 \# 与空白
   ---
-  duration_ms: 0.214533
+  duration_ms: 0.347272
   ...
 # Subtest: 分类与标签默认值
 ok 15 - 分类与标签默认值
   ---
-  duration_ms: 0.188965
+  duration_ms: 0.302485
   ...
 # Subtest: formatSize 与扩展名
 ok 16 - formatSize 与扩展名
   ---
-  duration_ms: 0.254824
+  duration_ms: 0.437188
   ...
 # Subtest: 媒体类型集合稳定
 ok 17 - 媒体类型集合稳定
   ---
-  duration_ms: 0.076105
+  duration_ms: 0.136535
   ...
 # Subtest: ZIP 往返：UTF-8 文件名与二进制内容
 ok 18 - ZIP 往返：UTF-8 文件名与二进制内容
   ---
-  duration_ms: 3.610284
+  duration_ms: 4.482236
   ...
 # Subtest: ZIP 拒绝路径穿越
 ok 19 - ZIP 拒绝路径穿越
   ---
-  duration_ms: 0.7295
+  duration_ms: 0.886444
   ...
 # Subtest: sha256 与 Node crypto 一致（多块输入）
 ok 20 - sha256 与 Node crypto 一致（多块输入）
   ---
-  duration_ms: 31.937359
+  duration_ms: 48.762562
   ...
 # Subtest: 增量 SHA-256 分块与一次更新结果相同
 ok 21 - 增量 SHA-256 分块与一次更新结果相同
   ---
-  duration_ms: 1.098526
+  duration_ms: 1.400878
   ...
 # Subtest: 空文件 SHA-256
 ok 22 - 空文件 SHA-256
   ---
-  duration_ms: 0.148714
+  duration_ms: 0.315986
   ...
 # Subtest: 读取 ZIP 会核对 CRC：内容被改动就报错
 ok 23 - 读取 ZIP 会核对 CRC：内容被改动就报错
   ---
-  duration_ms: 0.381976
+  duration_ms: 0.798912
   ...
 # Subtest: 读取 ZIP 默认校验 CRC，正常文件照常通过
 ok 24 - 读取 ZIP 默认校验 CRC，正常文件照常通过
   ---
-  duration_ms: 0.316166
+  duration_ms: 0.626603
   ...
 1..24
 # tests 24
@@ -131,4 +131,4 @@ ok 24 - 读取 ZIP 默认校验 CRC，正常文件照常通过
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 88.478818
+# duration_ms 122.764922
