@@ -6,167 +6,167 @@ TAP version 13
 # Subtest: 显式章节标题可拆分
 ok 1 - 显式章节标题可拆分
   ---
-  duration_ms: 2.433886
+  duration_ms: 1.238231
   ...
 # Subtest: 普通编号清单不会被误识别为章节
 ok 2 - 普通编号清单不会被误识别为章节
   ---
-  duration_ms: 1.158548
+  duration_ms: 0.644959
   ...
 # Subtest: 连续数字章节且正文足够长时可识别
 ok 3 - 连续数字章节且正文足够长时可识别
   ---
-  duration_ms: 0.407419
+  duration_ms: 0.221352
   ...
 # Subtest: 没有章节结构的文章保持整篇文本
 ok 4 - 没有章节结构的文章保持整篇文本
   ---
-  duration_ms: 0.233091
+  duration_ms: 0.107692
   ...
 # Subtest: EPUB2 封面元数据可提取为独立图片附件
 ok 5 - EPUB2 封面元数据可提取为独立图片附件
   ---
-  duration_ms: 8.300874
+  duration_ms: 3.943525
   ...
 # Subtest: EPUB3 cover-image 属性也可提取封面
 ok 6 - EPUB3 cover-image 属性也可提取封面
   ---
-  duration_ms: 7.82676
+  duration_ms: 5.85005
   ...
 # Subtest: normalizeMode 兼容 4.4 的 restore 名字
 ok 7 - normalizeMode 兼容 4.4 的 restore 名字
   ---
-  duration_ms: 3.239898
+  duration_ms: 0.914885
   ...
 # Subtest: 合并模式：一模一样的记录跳过，同 ID 不同内容另存
 ok 8 - 合并模式：一模一样的记录跳过，同 ID 不同内容另存
   ---
-  duration_ms: 5.21132
+  duration_ms: 2.82154
   ...
 # Subtest: 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
 ok 9 - 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
   ---
-  duration_ms: 0.919215
+  duration_ms: 0.632861
   ...
 # Subtest: 附件哈希相同但本地二进制丢了：这次要把文件写回去
 ok 10 - 附件哈希相同但本地二进制丢了：这次要把文件写回去
   ---
-  duration_ms: 0.416817
+  duration_ms: 0.31294
   ...
 # Subtest: 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
 ok 11 - 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
   ---
-  duration_ms: 0.356824
+  duration_ms: 0.302264
   ...
 # Subtest: 分类父级丢失时降为一级，记录里的无效引用被清掉
 ok 12 - 分类父级丢失时降为一级，记录里的无效引用被清掉
   ---
-  duration_ms: 0.613649
+  duration_ms: 0.422805
   ...
 # Subtest: pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
 ok 13 - pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
   ---
-  duration_ms: 1.040595
+  duration_ms: 1.94355
   ...
 # Subtest: 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
 ok 14 - 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
   ---
-  duration_ms: 0.428038
+  duration_ms: 0.333822
   ...
 # Subtest: 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
 ok 15 - 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
   ---
-  duration_ms: 2.148487
+  duration_ms: 0.428834
   ...
 # Subtest: newRecord 提供完整默认字段
 ok 16 - newRecord 提供完整默认字段
   ---
-  duration_ms: 5.950365
+  duration_ms: 5.148226
   ...
 # Subtest: normalizeRecord 修正非法类型并补齐字段
 ok 17 - normalizeRecord 修正非法类型并补齐字段
   ---
-  duration_ms: 0.554036
+  duration_ms: 0.597458
   ...
 # Subtest: normalizeRecord 过滤重复与非法 ID，保留封面
 ok 18 - normalizeRecord 过滤重复与非法 ID，保留封面
   ---
-  duration_ms: 0.38179
+  duration_ms: 0.415013
   ...
 # Subtest: safeHttpUrl 只允许 http/https
 ok 19 - safeHttpUrl 只允许 http/https
   ---
-  duration_ms: 0.177435
+  duration_ms: 0.193811
   ...
 # Subtest: normalizeTagList 去重、去 \# 与空白
 ok 20 - normalizeTagList 去重、去 \# 与空白
   ---
-  duration_ms: 0.33864
+  duration_ms: 0.331248
   ...
 # Subtest: 分类与标签默认值
 ok 21 - 分类与标签默认值
   ---
-  duration_ms: 0.318411
+  duration_ms: 0.375955
   ...
 # Subtest: formatSize 与扩展名
 ok 22 - formatSize 与扩展名
   ---
-  duration_ms: 0.477261
+  duration_ms: 0.531058
   ...
 # Subtest: 媒体类型集合稳定
 ok 23 - 媒体类型集合稳定
   ---
-  duration_ms: 0.161495
+  duration_ms: 0.216155
   ...
 # Subtest: 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
 ok 24 - 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
   ---
-  duration_ms: 0.941297
+  duration_ms: 0.912131
   ...
 # Subtest: 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
 ok 25 - 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
   ---
-  duration_ms: 0.396529
+  duration_ms: 0.27277
   ...
 # Subtest: 没有章节时保留手工输入的纯文本正文
 ok 26 - 没有章节时保留手工输入的纯文本正文
   ---
-  duration_ms: 0.323952
+  duration_ms: 0.191898
   ...
 # Subtest: ZIP 往返：UTF-8 文件名与二进制内容
 ok 27 - ZIP 往返：UTF-8 文件名与二进制内容
   ---
-  duration_ms: 4.461053
+  duration_ms: 3.346969
   ...
 # Subtest: ZIP 拒绝路径穿越
 ok 28 - ZIP 拒绝路径穿越
   ---
-  duration_ms: 0.851928
+  duration_ms: 0.67179
   ...
 # Subtest: sha256 与 Node crypto 一致（多块输入）
 ok 29 - sha256 与 Node crypto 一致（多块输入）
   ---
-  duration_ms: 51.323342
+  duration_ms: 38.187439
   ...
 # Subtest: 增量 SHA-256 分块与一次更新结果相同
 ok 30 - 增量 SHA-256 分块与一次更新结果相同
   ---
-  duration_ms: 1.846576
+  duration_ms: 1.421055
   ...
 # Subtest: 空文件 SHA-256
 ok 31 - 空文件 SHA-256
   ---
-  duration_ms: 0.34454
+  duration_ms: 0.301924
   ...
 # Subtest: 读取 ZIP 会核对 CRC：内容被改动就报错
 ok 32 - 读取 ZIP 会核对 CRC：内容被改动就报错
   ---
-  duration_ms: 1.062235
+  duration_ms: 0.792401
   ...
 # Subtest: 读取 ZIP 默认校验 CRC，正常文件照常通过
 ok 33 - 读取 ZIP 默认校验 CRC，正常文件照常通过
   ---
-  duration_ms: 0.885952
+  duration_ms: 0.621023
   ...
 1..33
 # tests 33
@@ -176,4 +176,4 @@ ok 33 - 读取 ZIP 默认校验 CRC，正常文件照常通过
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 250.925758
+# duration_ms 166.386347
