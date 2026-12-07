@@ -39,18 +39,18 @@
         </label>
       </div>
 
-      <div id="quick-bar" class="quick-bar" aria-label="快捷入口"></div>
-
       <div class="type-row">
         <div class="type-tabs" id="type-tabs" role="tablist">
-          <button class="selected" data-type="all" role="tab">全部</button>
           <button data-type="image" role="tab">图片</button>
           <button data-type="video" role="tab">视频</button>
           <button data-type="web" role="tab">网址</button>
           <button data-type="text" role="tab">文本</button>
+          <button class="type-all selected" data-type="all" role="tab">全部</button>
         </div>
         <button class="ghost-btn filter-toggle" id="toggle-filters">筛选<span id="filter-count" class="count-dot" hidden></span></button>
       </div>
+
+      <div id="quick-bar" class="quick-bar" aria-label="快捷入口"></div>
 
       <div id="filter-panel" class="filter-panel hidden">
         <div class="active-filter-chips" id="active-filter-chips"></div>
