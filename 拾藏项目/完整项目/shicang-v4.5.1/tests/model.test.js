@@ -220,3 +220,18 @@ test('所选记录导出只携带被引用的自定义栏目和全部系统栏�
   assert.ok(selected.fields.some(field => field.id === 'builtin:author'));
   assert.equal(selected.fields.some(field => field.id === 'field-author'), false);
 });
+
+
+test('合并模板时可把新设备尚未自定义的系统字段偏好带过来', () => {
+  const defaults = normalizeFieldDefinitions({});
+  const incoming = normalizeFieldDefinitions({
+    fields: [{ id: 'builtin:author', name: '创作者', customized: true, visible: false, filterable: false }],
+  });
+  const merged = mergeFieldDefinitions(defaults, incoming);
+  const author = merged.definitions.fields.find(field => field.id === 'builtin:author');
+  assert.equal(author.name, '创作者');
+  assert.equal(author.visible, false);
+  assert.equal(author.filterable, false);
+  assert.equal(author.customized, true);
+  assert.equal(merged.conflicts, 0);
+});
