@@ -288,21 +288,20 @@
         <div id="shortcut-list" class="manage-list"></div>
       </section>
 
-      <section class="panel" data-settings="fields" data-settings-title="编辑页与自定义字段" data-settings-desc="编辑页显示哪些块，以及字段名怎么加">
+      <section class="panel" data-settings="fields" data-settings-title="栏目模板" data-settings-desc="按媒体类型管理编辑栏目、筛选和快捷入口">
         <div class="panel-head">
-          <div><h2>编辑界面</h2><p>决定每条收藏的编辑页显示哪些块；自定义字段永远可加。</p></div>
-          <button class="small-btn" id="edit-editor-layout">调整字段</button>
+          <div><h2>栏目模板</h2><p>定义一次，编辑、筛选和快捷入口共用；三个用途可以分别开关。</p></div>
+          <button class="small-btn" id="add-field-definition">＋ 新增栏目</button>
         </div>
-        <p class="hint" id="editor-layout-summary">正在读取…</p>
-        <div class="field-name-editor">
-          <p class="block-title">常用字段名<small>筛选里的「自定义字段」就用这些名字</small></p>
-          <div id="field-name-list" class="field-name-list"></div>
-          <div class="field-name-add">
-            <input id="field-name-input" placeholder="例如 出版社、ISBN、购入价格" autocomplete="off">
-            <button class="small-btn" id="add-field-name">＋ 添加</button>
-          </div>
-          <button class="link-row" id="open-field-help"><span>自定义字段怎么用</span><small>字段名和「值」到底是什么，看这一页</small><i>›</i></button>
+        <p class="hint">系统栏目负责标题、作者、来源等基础信息；自定义栏目可按图片、视频、文本和网址分别设置。停用栏目不会删除已有资料。</p>
+        <div id="field-definition-list" class="field-definition-list"></div>
+        <div class="secondary-row">
+          <button class="ghost-btn" id="edit-editor-layout">调整固定编辑区块</button>
+          <button class="link-row" id="open-field-help"><span>字段与标签怎么分工</span><small>了解分类、标签和栏目各自适合存什么</small><i>›</i></button>
         </div>
+        <div id="field-name-list" hidden></div>
+        <input id="field-name-input" hidden>
+        <button id="add-field-name" hidden></button>
       </section>
 
       <section class="panel" data-settings="package" data-settings-title="程序本体" data-settings-desc="离线程序包、线上版、源码仓库">
@@ -486,8 +485,9 @@
         <span>自定义字段 <i>像填表格：左边写「叫什么」，右边写「内容」</i>
           <button type="button" class="mini-help" id="open-field-help-editor" aria-label="自定义字段怎么用">?</button>
         </span>
+        <div id="template-fields" class="template-fields"></div>
         <div id="custom-fields" class="custom-fields"></div>
-        <p class="cf-empty" id="custom-fields-empty">还没有自定义字段。例如：字段名 <b>出版社</b>，值 <b>中华书局</b>；或者字段名 <b>ISBN</b>，值 <b>9787101003048</b>。</p>
+        <p class="cf-empty" id="custom-fields-empty">还没有自定义栏目。可以先在设置 → 栏目模板中添加，也可以临时添加一行。</p>
         <datalist id="field-name-options"></datalist>
         <button type="button" class="ghost-btn" id="add-field">＋ 添加一个字段</button>
         <p class="hint">字段适合记录稳定、明确的属性，例如作者、摄影师、出版社、ISBN、服装主题、系列；标签适合记录可横向组合的特征，例如夜景、特写、暖色调。字段名可以复用，也可按「字段名 + 值」筛选。</p>
