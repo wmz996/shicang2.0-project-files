@@ -281,6 +281,7 @@ function renderAll() {
   renderManage();
   renderStats();
   renderShortcutList();
+  renderFieldDefinitions();
   const trashCount = state.records.filter(r => r.deletedAt).length;
   $('#trash-summary').textContent = trashCount ? `回收站中有 ${trashCount} 条收藏。` : '删除的收藏会先进入回收站。';
   updateBackupHint();
@@ -1661,10 +1662,10 @@ function openEditor(record = null) {
   $('#video-count').value = c.videoCount ?? '';
   $('#subjects').value = (c.subjects || []).join(', ');
   setClipTimeParts(0, 8);
-  // 自定义字段（KeePass 风格的具名值，永远可加）
+  // 模板栏目优先显示；未匹配的历史字段仍放在临时字段区，保持可查看和编辑。
+  $('#template-fields').innerHTML = '';
   $('#custom-fields').innerHTML = '';
-  for (const field of r.fields || []) addCustomFieldRow(field.name, field.value, field.type);
-  syncCustomFieldsEmpty();
+  renderTemplateFields(r, r.type);
   // 章节：重新打开时保持原来的章节结构
   state.chapters = (c.chapters || []).map(ch => ({ title: ch.title, text: ch.text }));
   state.chapterPick = new Set(state.chapters.map((_, i) => i));
@@ -1898,6 +1899,17 @@ async function saveEditor(event) {
       state.fieldNames.push(...newNames);
       await setMeta('fieldNames', state.fieldNames);
       renderFieldNames();
+    }
+    const previousDefinitions = JSON.stringify(state.fieldDefinitions);
+    state.fieldDefinitions = migrateLegacyFieldDefinitions({
+      definitions: state.fieldDefinitions,
+      fieldNames: state.fieldNames,
+      records: [record],
+    });
+    if (JSON.stringify(state.fieldDefinitions) !== previousDefinitions) {
+      await setMeta('fieldDefinitions', state.fieldDefinitions);
+      renderFieldDefinitions();
+      renderFilterGroups();
     }
     await put('records', normalizeRecord(record));
   } catch (error) {
@@ -2942,6 +2954,14 @@ function bindEvents() {
 
   // 编辑器
   $('#record-form').addEventListener('submit', saveEditor);
+  $('input[name="type"]').forEach(input => input.addEventListener('change', () => {
+    if (state.editing) {
+      state.editing.fields = readCustomFields();
+      state.editing.type = input.value;
+      renderTemplateFields(state.editing, input.value);
+    }
+    updateTypeFields();
+  }));
   $('#clip-range').addEventListener('input', syncClipTimeFields);
   $('#add-field').onclick = () => { addCustomFieldRow('', ''); };
   $('#custom-fields').addEventListener('input', event => {
@@ -3382,6 +3402,15 @@ function bindEvents() {
     }
   });
   $('#edit-editor-layout').onclick = openEditorLayoutDialog;
+  $('#add-field-definition').onclick = () => openFieldDefinitionDialog();
+  $('#field-definition-list').addEventListener('click', event => {
+    const edit = event.target.closest('[data-field-edit]');
+    const archive = event.target.closest('[data-field-archive]');
+    const restore = event.target.closest('[data-field-restore]');
+    if (edit) openFieldDefinitionDialog(edit.dataset.fieldEdit);
+    if (archive) archiveFieldDefinition(archive.dataset.fieldArchive, true);
+    if (restore) archiveFieldDefinition(restore.dataset.fieldRestore, false);
+  });
   const fieldInput = $('#field-name-input');
   if (fieldInput) {
     $('#add-field-name').onclick = async () => { await addFieldName(fieldInput.value); fieldInput.value = ''; };
@@ -3625,6 +3654,7 @@ async function boot() {
   if (Array.isArray(savedTagGroups) && !state.tagGroups.length) state.tagGroups = savedTagGroups.map(String).filter(Boolean);
   const savedFieldNames = await getMeta('fieldNames');
   if (Array.isArray(savedFieldNames) && !state.fieldNames.length) state.fieldNames = savedFieldNames.map(String).filter(Boolean);
+  const savedFieldDefinitions = await getMeta('fieldDefinitions');
   renderFieldNames();
   const savedAppearance = await getMeta('appearance');
   if (savedAppearance && typeof savedAppearance === 'object') state.appearance = savedAppearance;
@@ -3633,6 +3663,14 @@ async function boot() {
   if (Array.isArray(savedLayout)) state.editorHidden = new Set(savedLayout);
   renderLayoutSummary();
   await refresh();
+  state.fieldDefinitions = migrateLegacyFieldDefinitions({
+    definitions: savedFieldDefinitions,
+    fieldNames: state.fieldNames,
+    records: state.records,
+  });
+  await setMeta('fieldDefinitions', state.fieldDefinitions);
+  renderFieldNames();
+  renderAll();
   await setMeta('lastOpenedAt', now());
   registerServiceWorker();
   $('#app-version-line').textContent = `版本 ${APP_VERSION} · 数据格式 v${FORMAT_VERSION} · 离线可用`;
