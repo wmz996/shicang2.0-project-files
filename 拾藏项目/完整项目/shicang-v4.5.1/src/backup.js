@@ -18,6 +18,13 @@ const encoder = new TextEncoder();
 const HASH_LIMIT = 64 * 1024 * 1024;
 const jsonBytes = value => encoder.encode(JSON.stringify(value, null, 2));
 
+/** 为完整备份、所选记录包和 JSON 数据导出统一选择字段定义。 */
+export function fieldDefinitionsForBackup(definitions, records = null) {
+  return Array.isArray(records)
+    ? selectFieldDefinitionsForRecords(definitions, records)
+    : normalizeFieldDefinitions(definitions || {});
+}
+
 export const PART_SIZES = [
   [512 * 1024 * 1024, '512 MB'],
   [1024 * 1024 * 1024, '1 GB'],
@@ -124,7 +131,7 @@ export async function exportBackup({ partSize = 1024 * 1024 * 1024, onProgress =
       entries.push({ name: 'records.json', data: jsonBytes(data.records) });
       entries.push({ name: 'categories.json', data: jsonBytes(data.categories) });
       entries.push({ name: 'tags.json', data: jsonBytes(data.tags) });
-      entries.push({ name: 'field-definitions.json', data: jsonBytes(normalizeFieldDefinitions(data.fieldDefinitions || {})) });
+      entries.push({ name: 'field-definitions.json', data: jsonBytes(fieldDefinitionsForBackup(data.fieldDefinitions)) });
       entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
     }
 
@@ -194,7 +201,7 @@ export async function exportRecords(ids, { onProgress = () => {} } = {}) {
   entries.push({ name: 'records.json', data: jsonBytes(records) });
   entries.push({ name: 'categories.json', data: jsonBytes(categories) });
   entries.push({ name: 'tags.json', data: jsonBytes(tags) });
-  entries.push({ name: 'field-definitions.json', data: jsonBytes(selectFieldDefinitionsForRecords(data.fieldDefinitions, records)) });
+  entries.push({ name: 'field-definitions.json', data: jsonBytes(fieldDefinitionsForBackup(data.fieldDefinitions, records)) });
   entries.push({ name: 'assets.json', data: jsonBytes(assetMeta) });
   entries.push({ name: 'checksums.json', data: jsonBytes(checksums) });
   entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
@@ -210,7 +217,7 @@ export async function exportJson() {
   const doc = {
     format: 'shicang-backup-json', formatVersion: FORMAT_VERSION, appVersion: APP_VERSION,
     createdAt: now(), records: data.records, categories: data.categories, tags: data.tags,
-    fieldDefinitions: normalizeFieldDefinitions(data.fieldDefinitions || {}),
+    fieldDefinitions: fieldDefinitionsForBackup(data.fieldDefinitions),
     assets: data.assets.map(({ ...a }) => a),
   };
   const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
@@ -334,7 +341,7 @@ function legacyConvert(items, files) {
   return { records, categories, tags, assets, blobs, legacy: true };
 }
 
-async function parseOneZip(file, onProgress) {
+export async function parseBackupPart(file, onProgress = () => {}) {
   const files = await readZip(file, onProgress);
   if (!files.has('manifest.json')) {
     if (files.has('collection.json')) {
@@ -432,7 +439,7 @@ async function prepareImportInner(files, { verify, skipAssets, mode, onProgress 
     const file = files[i];
     if (!sniffed[i].isZip) throw new Error(`「${file.name}」不是 ZIP 备份（文件头不是 PK，可能没有下载完整）`);
     try {
-      parsed.push(await parseOneZip(file, p => onProgress({ phase: `读取 ${file.name}`, ...p })));
+      parsed.push(await parseBackupPart(file, p => onProgress({ phase: `读取 ${file.name}`, ...p })));
     } catch (error) {
       error.stage = '读取';
       const signature = `${error?.name || ''} ${error?.message || ''}`;
