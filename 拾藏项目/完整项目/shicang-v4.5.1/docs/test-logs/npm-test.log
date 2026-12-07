@@ -3,167 +3,167 @@
 > node --test tests/
 
 TAP version 13
-# Subtest: 显式章节标题可拆分
-ok 1 - 显式章节标题可拆分
+# file:///home/runner/work/shicang2.0-project-files/shicang2.0-project-files/%E6%8B%BE%E8%97%8F%E9%A1%B9%E7%9B%AE/%E5%AE%8C%E6%95%B4%E9%A1%B9%E7%9B%AE/shicang-v4.5.1/src/importer.js:83
+#     const attr = key => (item.match(new RegExp(key + '=["\\\\']([^"\\\\']+)["\\\\']', 'i')) || [])[1] || '';
+#                                                      ^^^^^^^
+# SyntaxError: missing ) after argument list
+#     at compileSourceTextModule (node:internal/modules/esm/utils:346:16)
+#     at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:146:18)
+#     at \#translate (node:internal/modules/esm/loader:497:12)
+#     at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:544:27)
+# Node.js v20.20.2
+# Subtest: /home/runner/work/shicang2.0-project-files/shicang2.0-project-files/拾藏项目/完整项目/shicang-v4.5.1/tests/importer.test.js
+not ok 1 - /home/runner/work/shicang2.0-project-files/shicang2.0-project-files/拾藏项目/完整项目/shicang-v4.5.1/tests/importer.test.js
   ---
-  duration_ms: 1.07959
-  ...
-# Subtest: 普通编号清单不会被误识别为章节
-ok 2 - 普通编号清单不会被误识别为章节
-  ---
-  duration_ms: 0.573622
-  ...
-# Subtest: 连续数字章节且正文足够长时可识别
-ok 3 - 连续数字章节且正文足够长时可识别
-  ---
-  duration_ms: 0.224826
-  ...
-# Subtest: 没有章节结构的文章保持整篇文本
-ok 4 - 没有章节结构的文章保持整篇文本
-  ---
-  duration_ms: 0.101743
+  duration_ms: 43.500539
+  location: '/home/runner/work/shicang2.0-project-files/shicang2.0-project-files/拾藏项目/完整项目/shicang-v4.5.1/tests/importer.test.js:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
   ...
 # Subtest: normalizeMode 兼容 4.4 的 restore 名字
-ok 5 - normalizeMode 兼容 4.4 的 restore 名字
+ok 2 - normalizeMode 兼容 4.4 的 restore 名字
   ---
-  duration_ms: 1.134351
+  duration_ms: 1.462565
   ...
 # Subtest: 合并模式：一模一样的记录跳过，同 ID 不同内容另存
-ok 6 - 合并模式：一模一样的记录跳过，同 ID 不同内容另存
+ok 3 - 合并模式：一模一样的记录跳过，同 ID 不同内容另存
   ---
-  duration_ms: 2.728002
+  duration_ms: 4.395189
   ...
 # Subtest: 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
-ok 7 - 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
+ok 4 - 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
   ---
-  duration_ms: 0.424645
+  duration_ms: 0.757318
   ...
 # Subtest: 附件哈希相同但本地二进制丢了：这次要把文件写回去
-ok 8 - 附件哈希相同但本地二进制丢了：这次要把文件写回去
+ok 5 - 附件哈希相同但本地二进制丢了：这次要把文件写回去
   ---
-  duration_ms: 0.268325
+  duration_ms: 0.391573
   ...
 # Subtest: 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
-ok 9 - 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
+ok 6 - 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
   ---
-  duration_ms: 0.208002
+  duration_ms: 0.297835
   ...
 # Subtest: 分类父级丢失时降为一级，记录里的无效引用被清掉
-ok 10 - 分类父级丢失时降为一级，记录里的无效引用被清掉
+ok 7 - 分类父级丢失时降为一级，记录里的无效引用被清掉
   ---
-  duration_ms: 0.3903
+  duration_ms: 0.486311
   ...
 # Subtest: pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
-ok 11 - pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
+ok 8 - pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
   ---
-  duration_ms: 1.749378
+  duration_ms: 2.325039
   ...
 # Subtest: 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
-ok 12 - 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
+ok 9 - 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
   ---
-  duration_ms: 0.296668
+  duration_ms: 0.385272
   ...
 # Subtest: 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
-ok 13 - 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
+ok 10 - 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
   ---
-  duration_ms: 0.366453
+  duration_ms: 0.457019
   ...
 # Subtest: newRecord 提供完整默认字段
-ok 14 - newRecord 提供完整默认字段
+ok 11 - newRecord 提供完整默认字段
   ---
-  duration_ms: 3.575382
+  duration_ms: 4.689571
   ...
 # Subtest: normalizeRecord 修正非法类型并补齐字段
-ok 15 - normalizeRecord 修正非法类型并补齐字段
+ok 12 - normalizeRecord 修正非法类型并补齐字段
   ---
-  duration_ms: 0.380099
+  duration_ms: 0.474971
   ...
 # Subtest: normalizeRecord 过滤重复与非法 ID，保留封面
-ok 16 - normalizeRecord 过滤重复与非法 ID，保留封面
+ok 13 - normalizeRecord 过滤重复与非法 ID，保留封面
   ---
-  duration_ms: 0.233064
+  duration_ms: 0.358431
   ...
 # Subtest: safeHttpUrl 只允许 http/https
-ok 17 - safeHttpUrl 只允许 http/https
+ok 14 - safeHttpUrl 只允许 http/https
   ---
-  duration_ms: 0.096296
+  duration_ms: 0.138706
   ...
 # Subtest: normalizeTagList 去重、去 \# 与空白
-ok 18 - normalizeTagList 去重、去 \# 与空白
+ok 15 - normalizeTagList 去重、去 \# 与空白
   ---
-  duration_ms: 0.206002
+  duration_ms: 0.281226
   ...
 # Subtest: 分类与标签默认值
-ok 19 - 分类与标签默认值
+ok 16 - 分类与标签默认值
   ---
-  duration_ms: 0.213114
+  duration_ms: 0.263309
   ...
 # Subtest: formatSize 与扩展名
-ok 20 - formatSize 与扩展名
+ok 17 - formatSize 与扩展名
   ---
-  duration_ms: 0.330522
+  duration_ms: 0.460609
   ...
 # Subtest: 媒体类型集合稳定
-ok 21 - 媒体类型集合稳定
+ok 18 - 媒体类型集合稳定
   ---
-  duration_ms: 0.094142
+  duration_ms: 0.12524
   ...
 # Subtest: 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
-ok 22 - 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
+ok 19 - 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
   ---
-  duration_ms: 0.54697
+  duration_ms: 0.760102
   ...
 # Subtest: 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
-ok 23 - 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
+ok 20 - 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
   ---
-  duration_ms: 0.177418
+  duration_ms: 0.232857
   ...
 # Subtest: 没有章节时保留手工输入的纯文本正文
-ok 24 - 没有章节时保留手工输入的纯文本正文
+ok 21 - 没有章节时保留手工输入的纯文本正文
   ---
-  duration_ms: 0.103813
+  duration_ms: 0.142937
   ...
 # Subtest: ZIP 往返：UTF-8 文件名与二进制内容
-ok 25 - ZIP 往返：UTF-8 文件名与二进制内容
+ok 22 - ZIP 往返：UTF-8 文件名与二进制内容
   ---
-  duration_ms: 2.804322
+  duration_ms: 5.714169
   ...
 # Subtest: ZIP 拒绝路径穿越
-ok 26 - ZIP 拒绝路径穿越
+ok 23 - ZIP 拒绝路径穿越
   ---
-  duration_ms: 0.557298
+  duration_ms: 0.770574
   ...
 # Subtest: sha256 与 Node crypto 一致（多块输入）
-ok 27 - sha256 与 Node crypto 一致（多块输入）
+ok 24 - sha256 与 Node crypto 一致（多块输入）
   ---
-  duration_ms: 35.382614
+  duration_ms: 50.036293
   ...
 # Subtest: 增量 SHA-256 分块与一次更新结果相同
-ok 28 - 增量 SHA-256 分块与一次更新结果相同
+ok 25 - 增量 SHA-256 分块与一次更新结果相同
   ---
-  duration_ms: 1.125961
+  duration_ms: 2.29273
   ...
 # Subtest: 空文件 SHA-256
-ok 29 - 空文件 SHA-256
+ok 26 - 空文件 SHA-256
   ---
-  duration_ms: 0.257103
+  duration_ms: 0.333357
   ...
 # Subtest: 读取 ZIP 会核对 CRC：内容被改动就报错
-ok 30 - 读取 ZIP 会核对 CRC：内容被改动就报错
+ok 27 - 读取 ZIP 会核对 CRC：内容被改动就报错
   ---
-  duration_ms: 0.730853
+  duration_ms: 0.796651
   ...
 # Subtest: 读取 ZIP 默认校验 CRC，正常文件照常通过
-ok 31 - 读取 ZIP 默认校验 CRC，正常文件照常通过
+ok 28 - 读取 ZIP 默认校验 CRC，正常文件照常通过
   ---
-  duration_ms: 0.566832
+  duration_ms: 0.529245
   ...
-1..31
-# tests 31
+1..28
+# tests 28
 # suites 0
-# pass 31
-# fail 0
+# pass 27
+# fail 1
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 143.54756
+# duration_ms 186.513607
