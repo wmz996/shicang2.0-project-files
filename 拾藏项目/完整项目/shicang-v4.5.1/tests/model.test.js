@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeRecord, newRecord, safeHttpUrl, normalizeTagList,
+  normalizeRecord, newRecord, safeHttpUrl, normalizeTagList, resolveTextPayload,
   normalizeCategory, normalizeTag, formatSize, extOf, TYPES, STATUS,
 } from '../src/model.js';
 
@@ -66,4 +66,40 @@ test('formatSize 与扩展名', () => {
 
 test('媒体类型集合稳定', () => {
   assert.deepEqual(Object.keys(TYPES).sort(), ['image', 'text', 'video', 'web']);
+});
+
+test('混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节', () => {
+  const textPayload = resolveTextPayload('', [
+    { title: '第一章', text: '章节一正文' },
+    { title: '第二章', text: '章节二正文' },
+  ]);
+  for (const type of Object.keys(TYPES)) {
+    const record = normalizeRecord({
+      type,
+      assetIds: ['image-1', 'video-1'],
+      coverAssetId: 'image-1',
+      links: ['https://example.com/source'],
+      content: { ...textPayload },
+    });
+    assert.deepEqual(record.assetIds, ['image-1', 'video-1']);
+    assert.deepEqual(record.links, ['https://example.com/source']);
+    assert.equal(record.content.chapters.length, 2);
+    assert.match(record.content.textContent, /第一章/);
+    assert.match(record.content.textContent, /第二章/);
+  }
+});
+
+test('章节筛选后保存只保留所选章节，主类型切换不影响章节结构', () => {
+  const payload = resolveTextPayload('忽略的正文', [
+    { title: '第一章', text: '一' },
+    { title: '第二章', text: '二' },
+  ], new Set([1]));
+  assert.deepEqual(payload.chapters, [{ title: '第二章', text: '二' }]);
+  assert.equal(payload.textContent, '【第二章】\\n二');
+});
+
+test('没有章节时保留手工输入的纯文本正文', () => {
+  assert.deepEqual(resolveTextPayload('一段纯文本', [], new Set()), {
+    chapters: [], textContent: '一段纯文本',
+  });
 });
