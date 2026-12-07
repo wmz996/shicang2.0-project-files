@@ -95,7 +95,7 @@ test('章节筛选后保存只保留所选章节，主类型切换不影响章�
     { title: '第二章', text: '二' },
   ], new Set([1]));
   assert.deepEqual(payload.chapters, [{ title: '第二章', text: '二' }]);
-  assert.equal(payload.textContent, '【第二章】\\n二');
+  assert.equal(payload.textContent, '【第二章】\n二');
 });
 
 test('没有章节时保留手工输入的纯文本正文', () => {
