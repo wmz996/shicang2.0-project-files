@@ -1178,7 +1178,7 @@ function openFieldDefinitionDialog(id = null) {
       <div class="field"><span>适用媒体类型</span><div class="field-template-checks">
         ${Object.entries(mediaNames).map(([key,label]) => `<label class="check-row"><input type="checkbox" data-field-media="${key}" ${selectedTypes.includes(key) ? 'checked' : ''} ${builtin ? 'disabled' : ''}><span>${label}</span></label>`).join('')}
       </div></div>
-      <label class="field" id="field-def-options-wrap" ${(existing?.type || 'text') === 'select' ? '' : 'hidden'}><span>单选选项（每行一个）</span><textarea id="field-def-options" rows="4" placeholder="选项一\n选项二\n选项三">${esc((existing?.options || []).join('\n'))}</textarea></label>
+      <label class="field" id="field-def-options-wrap" ${(!builtin && existing?.type === 'select') ? '' : 'hidden'}><span>单选选项（每行一个）</span><textarea id="field-def-options" rows="4" placeholder="选项一\n选项二\n选项三">${esc((existing?.options || []).join('\n'))}</textarea></label>
       <label class="field"><span>输入提示</span><input id="field-def-placeholder" maxlength="120" value="${esc(existing?.placeholder || '')}" placeholder="给录入者看的简短提示"></label>
       <div class="field"><span>使用位置（分别控制）</span>
         <label class="check-row"><input id="field-def-visible" type="checkbox" ${existing?.visible !== false ? 'checked' : ''}><span>在编辑页显示</span></label>
@@ -1211,10 +1211,10 @@ function openFieldDefinitionDialog(id = null) {
         .some(candidate => candidate.normalize('NFKC').toLocaleLowerCase() === normalizedName)
       && field.appliesTo.some(type => nextScope.includes(type)));
     if (duplicate) { toast('这个媒体范围里已经有同名栏目，请换个名称', 3200, 'error'); return; }
-    const selectedOptions = typeSelect.value === 'select'
+    const selectedOptions = !builtin && typeSelect.value === 'select'
       ? $('#field-def-options', dialog).value.split('\n').map(value => value.trim()).filter(Boolean)
-      : [];
-    if (typeSelect.value === 'select' && !selectedOptions.length) {
+      : (existing?.options || []);
+    if (!builtin && typeSelect.value === 'select' && !selectedOptions.length) {
       toast('单选栏目至少需要一个选项', 3000, 'error');
       return;
     }
