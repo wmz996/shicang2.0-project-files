@@ -99,3 +99,8 @@ state.assets = assets;
 - **两级筛选**：自定义字段格子存 `字段名\u0000字段值`，`*` 表示「有值即可」；UI 拆成「选字段」与「选值」两个下拉，值列表来自 `fieldValuesOf()`，因此组合数量是各字段取值之和，不随格子数指数增长。
 - **设置分区**：`[data-settings]` 区块由 `setupSettingsSections()` 管理折叠，展开一个就收起其它（`setSettingsOpen()`）；最后打开的那一块记在 `localStorage['shicang_settings_open']`，属于界面偏好、不进备份。
 
+
+
+## 4.5.1 混合内容记录约定
+
+`record.type` 是列表展示与主要筛选使用的主类型，不是内容互斥条件。单条记录可以同时包含图片/视频附件（`assetIds`）、多个来源网址（`links`）、纯文本正文（`content.textContent`）与章节（`content.chapters`）。编辑器应始终允许访问这些内容；切换主类型只能改变主标签，不应删除其它内容。数据库与备份格式维持 v3 / v4。
