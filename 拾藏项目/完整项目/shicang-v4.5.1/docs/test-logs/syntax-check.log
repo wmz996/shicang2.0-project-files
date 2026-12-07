@@ -13,3 +13,4 @@ CHECK tests/importer.test.js
 CHECK tests/merge.test.js
 CHECK tests/model.test.js
 CHECK tests/zip.test.js
+All local static imports resolve.
