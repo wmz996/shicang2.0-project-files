@@ -1622,3 +1622,34 @@ body.has-home-wallpaper #library-view .filter-panel {
 
 /* Text hierarchy uses opaque theme tokens rather than opacity over wallpaper. */
 body.has-wallpaper, body.has-home-wallpaper { text-rendering: optimizeLegibility; }
+
+
+/* ---------- 字段模板 ---------- */
+.field-definition-list { display:grid; gap:8px; margin-top:12px; }
+.field-definition-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px;
+  align-items:center; padding:10px 12px; border:1px solid var(--line);
+  border-radius:12px; background:var(--surface);
+}
+.field-definition-main { min-width:0; display:grid; gap:4px; }
+.field-definition-title { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-weight:650; }
+.field-definition-meta { color:var(--ink-3); font-size:12px; line-height:1.45; }
+.field-definition-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
+.field-definition-actions button { min-height:32px; padding:4px 9px; }
+.field-definition-flags { display:flex; flex-wrap:wrap; gap:5px; }
+.field-definition-flags span { font-size:11px; color:var(--ink-2); background:var(--surface-2); border-radius:999px; padding:2px 7px; }
+.field-definition-row.is-archived { opacity:.62; }
+.field-template-form-grid { display:grid; gap:12px; }
+.field-template-checks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.field-template-checks .check-row { margin:0; }
+.template-fields { display:grid; gap:10px; margin:8px 0 12px; }
+.template-field-row { display:grid; gap:5px; }
+.template-field-row label { display:grid; gap:5px; }
+.template-field-row label > span { font-size:13px; font-weight:600; color:var(--ink-2); }
+.template-field-row input, .template-field-row select { width:100%; }
+.template-field-empty { color:var(--ink-3); font-size:12px; margin:4px 0; }
+@media (max-width:520px) {
+  .field-definition-row { grid-template-columns:minmax(0,1fr); }
+  .field-definition-actions { justify-content:flex-start; }
+  .field-template-checks { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
