@@ -233,6 +233,7 @@ export const BUILTIN_FIELD_DEFINITIONS = [
   options: [],
   legacyNames: [],
   protected: true,
+  customized: false,
 }));
 
 function BUILTIN_FIELD_DEFINITIONS_ORDER(id) {
@@ -282,6 +283,7 @@ export function normalizeFieldDefinition(raw = {}) {
     legacyNames: [...new Set((Array.isArray(raw?.legacyNames) ? raw.legacyNames : [])
       .map(value => cleanText(value, 60)).filter(value => value && value !== name))].slice(0, 30),
     protected: Boolean(builtin),
+    customized: Boolean(builtin && raw?.customized),
   };
 }
 
@@ -347,6 +349,10 @@ export function mergeFieldDefinitions(localRaw, incomingRaw) {
   for (const field of incoming.fields) {
     const sameId = byId.get(field.id);
     if (sameId) {
+      if (sameId.kind === 'builtin' && !sameId.customized && field.customized) {
+        byId.set(field.id, field);
+        continue;
+      }
       if (JSON.stringify(sameId) !== JSON.stringify(field)) conflicts += 1;
       continue;
     }
