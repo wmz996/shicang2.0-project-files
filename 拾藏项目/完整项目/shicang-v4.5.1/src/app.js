@@ -6,6 +6,7 @@ import {
 import {
   APP_VERSION, FORMAT_VERSION, TYPES, STATUS, RIGHTS, SORTS, uid, now, today, newRecord,
   normalizeRecord, normalizeCategory, normalizeTag, normalizeAsset, normalizeTagList, resolveTextPayload,
+  normalizeFieldDefinition, normalizeFieldDefinitions, migrateLegacyFieldDefinitions, FIELD_TYPES,
   formatSize, dateLabel, timeLabel, safeHttpUrl, extOf, cleanText,
 } from './model.js';
 import {
@@ -67,7 +68,7 @@ const state = {
   // 同一维度可以放多个筛选格（例如两个「自定义字段」）。第 1 个用上面的老字段，
   // 第 2 个起存在这里，键是 `${维度}#${序号}`，互相 AND。
   extraSlots: {},
-  fieldNames: [],
+  fieldNames: [], fieldDefinitions: { schemaVersion: 1, fields: [] },
   tagGroups: [],
   appearance: null,
   editorHidden: new Set(),
