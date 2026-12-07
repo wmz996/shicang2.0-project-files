@@ -5,7 +5,7 @@ import {
 } from './db.js';
 import {
   APP_VERSION, FORMAT_VERSION, uid, now, normalizeRecord, normalizeAsset,
-  normalizeCategory, normalizeTag, normalizeFieldDefinitions, mergeFieldDefinitions,
+  normalizeCategory, normalizeTag, normalizeFieldDefinitions, mergeFieldDefinitions, selectFieldDefinitionsForRecords,
   safeHttpUrl, extOf, today, formatSize,
 } from './model.js';
 import { buildZip, readZip, sha256 } from './zip.js';
@@ -30,20 +30,6 @@ async function loadData() {
     getAll('records'), getAll('categories'), getAll('tags'), getAllAssets(), getMeta('fieldDefinitions'),
   ]);
   return { records, categories, tags, assets, fieldDefinitions };
-}
-
-function fieldDefinitionsForRecords(raw, records) {
-  const definitions = normalizeFieldDefinitions(raw || {});
-  const ids = new Set((records || []).flatMap(record =>
-    (record.fields || []).map(field => field.fieldId).filter(Boolean)));
-  const names = new Set((records || []).flatMap(record =>
-    (record.fields || []).map(field => field.name).filter(Boolean)));
-  return {
-    schemaVersion: 1,
-    fields: definitions.fields.filter(field =>
-      field.kind === 'builtin' || ids.has(field.id) || names.has(field.name)
-      || (field.legacyNames || []).some(name => names.has(name))),
-  };
 }
 
 function referencedAssets(records, assets) {
@@ -208,7 +194,7 @@ export async function exportRecords(ids, { onProgress = () => {} } = {}) {
   entries.push({ name: 'records.json', data: jsonBytes(records) });
   entries.push({ name: 'categories.json', data: jsonBytes(categories) });
   entries.push({ name: 'tags.json', data: jsonBytes(tags) });
-  entries.push({ name: 'field-definitions.json', data: jsonBytes(fieldDefinitionsForRecords(data.fieldDefinitions, records)) });
+  entries.push({ name: 'field-definitions.json', data: jsonBytes(selectFieldDefinitionsForRecords(data.fieldDefinitions, records)) });
   entries.push({ name: 'assets.json', data: jsonBytes(assetMeta) });
   entries.push({ name: 'checksums.json', data: jsonBytes(checksums) });
   entries.push({ name: 'README.txt', data: encoder.encode(readmeText(manifest)) });
