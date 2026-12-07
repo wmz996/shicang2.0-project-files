@@ -1546,3 +1546,30 @@ body.has-wallpaper .filter-panel {
 /* 4.5.1 storage quota visibility and warning state. */
 .storage-badge.storage-warning { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
 .storage-guidance { margin: 8px 2px 14px; }
+
+
+/* Home wallpaper also receives local contrast surfaces when no internal wallpaper is selected. */
+body.has-home-wallpaper #library-view .searchbox,
+body.has-home-wallpaper #library-view .quick-bar,
+body.has-home-wallpaper #library-view .type-tabs,
+body.has-home-wallpaper #library-view .filter-panel,
+body.has-home-wallpaper #library-view .tag-chips,
+body.has-home-wallpaper #library-view .tag-more,
+body.has-home-wallpaper #library-view .tool-row {
+  backdrop-filter: blur(12px) saturate(1.08);
+  -webkit-backdrop-filter: blur(12px) saturate(1.08);
+}
+body.has-home-wallpaper #library-view .tag-chips,
+body.has-home-wallpaper #library-view .tag-more {
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 6px 8px;
+}
+body.has-home-wallpaper #library-view .searchbox,
+body.has-home-wallpaper #library-view .quick-bar,
+body.has-home-wallpaper #library-view .type-tabs,
+body.has-home-wallpaper #library-view .filter-panel {
+  background-color: color-mix(in srgb, var(--card) 94%, transparent);
+}
+.reader-main.no-toc { grid-template-columns: minmax(0,1fr); }

@@ -1771,7 +1771,7 @@ function renderReader() {
     '<div class="reader-toolbar"><button type="button" data-reader-font="-1">A−</button><input type="range" min="14" max="28" step="1" data-reader-font-size value="' + readerPrefs.fontSize + '" aria-label="字号"><button type="button" data-reader-font="1">A＋</button>' +
     '<label>行距 <input type="range" min="1.4" max="2.2" step="0.05" data-reader-line value="' + readerPrefs.lineHeight + '"></label>' +
     '<select data-reader-background aria-label="阅读背景"><option value="paper"' + (readerPrefs.background === 'paper' ? ' selected' : '') + '>纸白</option><option value="sepia"' + (readerPrefs.background === 'sepia' ? ' selected' : '') + '>护眼暖色</option><option value="dark"' + (readerPrefs.background === 'dark' ? ' selected' : '') + '>深色</option></select></div>' +
-    '<div class="reader-main">' + toc + '<article class="reader-page" data-reader-bg="' + esc(readerPrefs.background) + '"><h3>' + esc(chapter.title) + '</h3><div class="reader-text" style="font-size:' + readerPrefs.fontSize + 'px;line-height:' + readerPrefs.lineHeight + '">' + esc(readerPages[readerPageIndex]) + '</div></article></div>' +
+    '<div class="reader-main' + (chapters.length > 1 ? '' : ' no-toc') + '">' + toc + '<article class="reader-page" data-reader-bg="' + esc(readerPrefs.background) + '"><h3>' + esc(chapter.title) + '</h3><div class="reader-text" style="font-size:' + readerPrefs.fontSize + 'px;line-height:' + readerPrefs.lineHeight + '">' + esc(readerPages[readerPageIndex]) + '</div></article></div>' +
     '<footer class="reader-footer"><button type="button" data-reader-prev>上一页</button><span>第 ' + (readerPageIndex + 1) + ' / ' + readerPages.length + ' 页 · 第 ' + (readerChapterIndex + 1) + ' / ' + chapters.length + ' 章</span><button type="button" data-reader-next>下一页</button></footer></div>';
   $('#reader-content').innerHTML = content;
 }
@@ -1827,7 +1827,6 @@ function openDetail(id) {
     <div class="detail-body">
       <div class="detail-actions">
         <button class="secondary-btn" data-detail-action="copy">复制信息</button>
-        ${(c.chapters || []).length || c.textContent ? '<button class="secondary-btn" data-detail-action="read">打开阅读器</button>' : ''}
         <button class="secondary-btn" data-detail-action="edit">编辑</button>
         <button class="secondary-btn" data-detail-action="export">导出本条</button>
         ${assets.length ? '<button class="secondary-btn" data-detail-action="download-all">下载全部附件</button>' : ''}
