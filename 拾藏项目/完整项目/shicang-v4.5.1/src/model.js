@@ -1,5 +1,5 @@
 // 米仓 4.0 · 数据模型与通用工具
-export const APP_VERSION = '4.5.0';
+export const APP_VERSION = '4.5.1';
 export const FORMAT_VERSION = 4;
 export const DB_NAME = 'shicang_library';
 
@@ -110,6 +110,27 @@ export function normalizeRecord(raw = {}) {
   r.deletedAt = r.deletedAt || null;
   r.schemaVersion = FORMAT_VERSION;
   return r;
+}
+
+
+/**
+ * 统一保存正文与章节，不因主类型（图片/视频/网址/文本）切换而丢弃文本内容。
+ * selectedIndices 为空或没有选中项时，按旧行为保留全部章节。
+ */
+export function resolveTextPayload(textContent = '', chapters = [], selectedIndices = null) {
+  const normalized = (Array.isArray(chapters) ? chapters : []).map(ch => ({
+    title: cleanText(ch?.title, 120) || '未命名章节',
+    text: cleanText(ch?.text, 400000),
+  })).filter(ch => ch.text);
+  const selected = normalized.filter((_, index) =>
+    !(selectedIndices instanceof Set) || selectedIndices.has(index));
+  const kept = selected.length ? selected : normalized;
+  return {
+    chapters: kept,
+    textContent: kept.length
+      ? kept.map(ch => `【${ch.title}】\\n${ch.text}`).join('\\n\\n')
+      : cleanText(textContent, 400000),
+  };
 }
 
 export function normalizeCategory(raw = {}) {
