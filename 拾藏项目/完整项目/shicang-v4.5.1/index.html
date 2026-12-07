@@ -296,6 +296,11 @@
         <p class="hint">系统栏目负责标题、作者、来源等基础信息；自定义栏目可按图片、视频、文本和网址分别设置。停用栏目不会删除已有资料。</p>
         <div id="field-definition-list" class="field-definition-list"></div>
         <div class="secondary-row">
+          <button class="ghost-btn" id="export-field-template">导出栏目模板</button>
+          <button class="ghost-btn" id="import-field-template">导入栏目模板</button>
+          <input id="field-template-file" type="file" accept=".json,.zip,application/json,application/zip" hidden>
+        </div>
+        <div class="secondary-row">
           <button class="ghost-btn" id="edit-editor-layout">调整固定编辑区块</button>
           <button class="link-row" id="open-field-help"><span>字段与标签怎么分工</span><small>了解分类、标签和栏目各自适合存什么</small><i>›</i></button>
         </div>
