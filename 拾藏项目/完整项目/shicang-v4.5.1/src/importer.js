@@ -78,10 +78,30 @@ async function parseEpub(file) {
   const opf = decoder.decode(new Uint8Array(await opfFile.arrayBuffer()));
   const baseDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
   const manifest = new Map();
+  const manifestDetails = new Map();
   for (const item of opf.match(/<item\b[^>]*>/gi) || []) {
-    const id = (item.match(/id="([^"]+)"/) || [])[1];
-    const href = (item.match(/href="([^"]+)"/) || [])[1];
-    if (id && href) manifest.set(id, decodeURIComponent(href));
+    const attr = key => (item.match(new RegExp(key + '=["\\']([^"\\']+)["\\']', 'i')) || [])[1] || '';
+    const id = attr('id');
+    const href = attr('href');
+    if (id && href) {
+      const detail = { href: decodeURIComponent(href), mediaType: attr('media-type'), properties: attr('properties') };
+      manifest.set(id, detail.href);
+      manifestDetails.set(id, detail);
+    }
+  }
+  const coverMeta = (opf.match(/<meta\b[^>]*name=["']cover["'][^>]*>/i) || [])[0] || '';
+  const coverId = (coverMeta.match(/content=["']([^"']+)["']/i) || [])[1] || '';
+  const coverItem = manifestDetails.get(coverId)
+    || [...manifestDetails.values()].find(item => String(item.properties || '').split(/\s+/).includes('cover-image'));
+  let cover = null, coverName = '', coverType = '';
+  if (coverItem && !/\.x?html?$/i.test(coverItem.href)) {
+    const coverPath = (baseDir + coverItem.href).replace(/^\.\//, '');
+    const coverEntry = files.get(coverPath) || files.get(coverItem.href);
+    if (coverEntry) {
+      cover = coverEntry;
+      coverName = coverItem.href.split('/').pop() || 'epub-cover';
+      coverType = coverItem.mediaType || coverEntry.type || 'image/jpeg';
+    }
   }
   const order = [...(opf.match(/<itemref\b[^>]*>/gi) || [])]
     .map(ref => (ref.match(/idref="([^"]+)"/) || [])[1])
@@ -107,6 +127,7 @@ async function parseEpub(file) {
     title: titleMatch ? stripHtml(titleMatch[1]).slice(0, 120) : file.name.replace(/\.[^.]+$/, ''),
     chapters,
     text: chapters.map(chapter => `【${chapter.title}】\n${chapter.text}`).join('\n\n'),
+    cover, coverName, coverType,
   };
 }
 

@@ -1541,3 +1541,8 @@ body.has-wallpaper .filter-panel {
   .reader-toolbar input[type="range"] { width: 64px; }
   .reader-page { padding: 20px 18px; }
 }
+
+
+/* 4.5.1 storage quota visibility and warning state. */
+.storage-badge.storage-warning { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+.storage-guidance { margin: 8px 2px 14px; }

@@ -483,7 +483,13 @@ function renderStats() {
     if (!card) return;
     const used = formatSize(estimate.usage || 0);
     card.querySelector('b').textContent = estimate.quota ? `${used} / ${formatSize(estimate.quota)}` : used;
-    $('#storage-badge').textContent = estimate.quota ? `本地 · ${used}` : '本地';
+    const ratio = estimate.quota ? (estimate.usage || 0) / estimate.quota : 0;
+    const badge = $('#storage-badge');
+    badge.textContent = estimate.quota ? (ratio >= 0.85 ? `空间紧张 · ${used}` : `本地 · ${used}`) : '本地';
+    badge.classList.toggle('storage-warning', ratio >= 0.85);
+    badge.title = estimate.quota
+      ? `浏览器配额估算：${formatSize(estimate.quota)}；已用 ${used}（${Math.round(ratio * 100)}%）。配额由浏览器和设备决定，不是米仓固定容量。`
+      : '浏览器未提供存储配额估算';
   }).catch(() => {});
 }
 
@@ -1164,6 +1170,13 @@ async function importTextFile(file) {
   try {
     const result = await extractText(file);
     if (result.title && !$('#title').value.trim()) $('#title').value = result.title.slice(0, 180);
+    if (result.cover && typeof File !== 'undefined') {
+      const coverFile = new File([result.cover], result.coverName || 'epub-cover.jpg', { type: result.coverType || 'image/jpeg' });
+      state.pendingFiles.push(coverFile);
+      if (!state.editing.coverAssetId && state.pendingCoverIndex === null) state.pendingCoverIndex = state.pendingFiles.length - 1;
+      renderEditorAssets();
+      updateTypeFields();
+    }
     state.chapters = (result.chapters || []).map(ch => ({ title: ch.title, text: ch.text }));
     state.chapterPick = new Set(state.chapters.map((_, i) => i));
     if (!state.chapters.length && result.text) {
@@ -1173,8 +1186,9 @@ async function importTextFile(file) {
     }
     renderChapterList();
     const kindLabel = { plain: '纯文本', html: '网页', epub: 'EPUB 电子书', docx: 'Word 文档', pdf: 'PDF' }[result.kind] || '文件';
-    note.textContent = result.note
-      || `${kindLabel}：${state.chapters.length ? `识别到 ${state.chapters.length} 章` : `正文约 ${result.text.length} 字`}`;
+    note.textContent = (result.note
+      || `${kindLabel}：${state.chapters.length ? `识别到 ${state.chapters.length} 章` : `正文约 ${result.text.length} 字`}`)
+      + (result.cover ? ' · 已提取 EPUB 封面' : '');
     if (result.kind === 'pdf') {
       // PDF 取不到文字：至少把原文件存成附件，别丢
       state.pendingFiles.push(file);
