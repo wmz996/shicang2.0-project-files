@@ -1303,6 +1303,41 @@ async function downloadAppPackage() {
 }
 
 /* ---------- 自定义字段 ---------- */
+function renderTemplateFields(record, mediaType = record?.type || 'image') {
+  const box = $('#template-fields');
+  const legacyBox = $('#custom-fields');
+  if (!box || !legacyBox) return;
+  const existingFields = Array.isArray(record?.fields) ? record.fields : [];
+  const consumed = new Set();
+  const definitions = (state.fieldDefinitions?.fields || []).filter(field =>
+    field.kind === 'custom' && field.visible && !field.archived && field.appliesTo.includes(mediaType)
+  );
+  box.innerHTML = definitions.map(field => {
+    const index = existingFields.findIndex((item, i) => !consumed.has(i) && (
+      item.fieldId === field.id
+      || item.name === field.name
+      || (field.legacyNames || []).includes(item.name)
+    ));
+    const old = index >= 0 ? existingFields[index] : null;
+    if (index >= 0) consumed.add(index);
+    const value = old?.value ?? '';
+    const control = field.type === 'select'
+      ? `<select data-template-value>${[
+          '<option value="">请选择</option>',
+          ...(value && !(field.options || []).includes(String(value)) ? [`<option value="${esc(value)}" selected>${esc(value)}（历史值）</option>`] : []),
+          ...(field.options || []).map(option => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`),
+        ].join('')}</select>`
+      : `<input data-template-value type="${({number:'number',date:'date',url:'url',text:'text'})[field.type] || 'text'}" value="${esc(value)}" placeholder="${esc(field.placeholder || '')}" ${field.required ? 'required' : ''}>`;
+    return `<div class="template-field-row" data-template-field-id="${esc(field.id)}" data-template-field-name="${esc(field.name)}" data-template-field-type="${esc(field.type)}">
+      <label><span>${esc(field.name)}${field.required ? ' · 必填' : ''}</span>${control}</label>
+    </div>`;
+  }).join('') || '<p class="template-field-empty">当前媒体类型没有启用的自定义栏目。</p>';
+  legacyBox.innerHTML = '';
+  existingFields.forEach((field, index) => {
+    if (!consumed.has(index)) addCustomFieldRow(field.name, field.value, field.type);
+  });
+  syncCustomFieldsEmpty();
+}
 function addCustomFieldRow(name = '', value = '', type = 'text') {
   const box = $('#custom-fields');
   if (!box) return;
@@ -1325,13 +1360,27 @@ function syncCustomFieldsEmpty() {
   empty.classList.toggle('hidden', box.querySelectorAll('[data-field-row]').length > 0);
 }
 function readCustomFields() {
-  return [...$('#custom-fields')?.querySelectorAll('[data-field-row]') || []]
+  const templateFields = [...$('#template-fields')?.querySelectorAll('[data-template-field-id]') || []]
     .map(row => ({
-      name: (row.querySelector('[data-field-part="name"]')?.value || '').trim(),
-      value: (row.querySelector('[data-field-part="value"]')?.value || '').trim(),
-      type: row.dataset.type || 'text',
+      fieldId: row.dataset.templateFieldId,
+      name: row.dataset.templateFieldName || '',
+      value: (row.querySelector('[data-template-value]')?.value || '').trim(),
+      type: row.dataset.templateFieldType || 'text',
     }))
+    .filter(field => field.name && field.value !== '');
+  const legacyFields = [...$('#custom-fields')?.querySelectorAll('[data-field-row]') || []]
+    .map(row => {
+      const name = (row.querySelector('[data-field-part="name"]')?.value || '').trim();
+      const definition = fieldDefinitionForName(name);
+      return {
+        ...(definition ? { fieldId: definition.id } : {}),
+        name,
+        value: (row.querySelector('[data-field-part="value"]')?.value || '').trim(),
+        type: row.dataset.type || definition?.type || 'text',
+      };
+    })
     .filter(field => field.name);
+  return [...templateFields, ...legacyFields];
 }
 
 /* ---------- 文本与电子书导入 ---------- */
