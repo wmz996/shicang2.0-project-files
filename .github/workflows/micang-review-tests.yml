@@ -24,26 +24,32 @@ jobs:
         with:
           node-version: 20
 
-      - name: Run automated tests and save log
-        id: tests
+      - name: Run 4.5.0 baseline and 4.5.1 review tests
         shell: bash
         run: |
           set +e
-          cd "拾藏项目/完整项目/shicang-v4.5.1"
-          mkdir -p docs/test-logs
-          npm test 2>&1 | tee docs/test-logs/npm-test.log
-          code=${PIPESTATUS[0]}
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          exit "$code"
+          mkdir -p "拾藏项目/完整项目/shicang-v4.5.1/docs/test-logs"
 
-      - name: Commit test log to the same review branch
+          cd "拾藏项目/完整项目/shicang-v4.5.0"
+          npm test 2>&1 | tee "../shicang-v4.5.1/docs/test-logs/baseline-4.5.0.log"
+          baseline_code=${PIPESTATUS[0]}
+
+          cd "../shicang-v4.5.1"
+          npm test 2>&1 | tee "docs/test-logs/npm-test.log"
+          review_code=${PIPESTATUS[0]}
+
+          echo "4.5.0 baseline exit: $baseline_code"
+          echo "4.5.1 review exit: $review_code"
+          if [ "$baseline_code" -ne 0 ] || [ "$review_code" -ne 0 ]; then exit 1; fi
+
+      - name: Commit test logs to the same review branch
         if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "拾藏项目/完整项目/shicang-v4.5.1/docs/test-logs/npm-test.log"
+          git add "拾藏项目/完整项目/shicang-v4.5.1/docs/test-logs/"
           if ! git diff --cached --quiet; then
-            git commit -m "test: record 4.5.1 automated test log [skip ci]"
+            git commit -m "test: record 4.5.0 baseline and 4.5.1 review logs [skip ci]"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
