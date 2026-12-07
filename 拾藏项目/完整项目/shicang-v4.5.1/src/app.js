@@ -1204,11 +1204,20 @@ function openFieldDefinitionDialog(id = null) {
     const appliesTo = [...dialog.querySelectorAll('[data-field-media]:checked')].map(input => input.dataset.fieldMedia);
     const nextScope = builtin ? existing.appliesTo : appliesTo;
     if (!nextScope.length) { toast('至少选择一种适用媒体类型', 2800, 'error'); return; }
+    const normalizedName = name.normalize('NFKC').toLocaleLowerCase();
     const duplicate = (state.fieldDefinitions.fields || []).find(field =>
       field.id !== existing?.id && !field.archived
-      && field.name.normalize('NFKC').toLocaleLowerCase() === name.normalize('NFKC').toLocaleLowerCase()
+      && [field.name, ...(field.legacyNames || [])]
+        .some(candidate => candidate.normalize('NFKC').toLocaleLowerCase() === normalizedName)
       && field.appliesTo.some(type => nextScope.includes(type)));
     if (duplicate) { toast('这个媒体范围里已经有同名栏目，请换个名称', 3200, 'error'); return; }
+    const selectedOptions = typeSelect.value === 'select'
+      ? $('#field-def-options', dialog).value.split('\n').map(value => value.trim()).filter(Boolean)
+      : [];
+    if (typeSelect.value === 'select' && !selectedOptions.length) {
+      toast('单选栏目至少需要一个选项', 3000, 'error');
+      return;
+    }
     const legacyNames = [...(existing?.legacyNames || [])];
     if (existing && existing.name !== name && !legacyNames.includes(existing.name)) legacyNames.push(existing.name);
     const definition = normalizeFieldDefinition({
@@ -1221,9 +1230,7 @@ function openFieldDefinitionDialog(id = null) {
       filterable: $('#field-def-filterable', dialog).checked,
       shortcutEligible: $('#field-def-shortcut', dialog).checked,
       placeholder: $('#field-def-placeholder', dialog).value,
-      options: typeSelect.value === 'select'
-        ? $('#field-def-options', dialog).value.split('\n').map(value => value.trim()).filter(Boolean)
-        : [],
+      options: selectedOptions,
       legacyNames,
       archived: existing?.archived || false,
       order: existing?.order ?? (state.fieldDefinitions.fields.length + 1) * 10,
@@ -1341,7 +1348,7 @@ function renderTemplateFields(record, mediaType = record?.type || 'image') {
     if (index >= 0) consumed.add(index);
     const value = old?.value ?? '';
     const control = field.type === 'select'
-      ? `<select data-template-value>${[
+      ? `<select data-template-value ${field.required ? 'required' : ''}>${[
           '<option value="">请选择</option>',
           ...(value && !(field.options || []).includes(String(value)) ? [`<option value="${esc(value)}" selected>${esc(value)}（历史值）</option>`] : []),
           ...(field.options || []).map(option => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`),
