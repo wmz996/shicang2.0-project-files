@@ -518,6 +518,8 @@ function shortcutSummary(s) {
   const f = s.filter || {};
   const parts = [];
   if (f.type) parts.push(TYPES[f.type]?.short || f.type);
+  if (f.field) parts.push(fieldValueLabel(f.field));
+  for (const slot of f.slots || []) if (slot.dim === 'field' && slot.value) parts.push(fieldValueLabel(slot.value));
   if (f.status) parts.push(STATUS.find(x => x[0] === f.status)?.[1] || f.status);
   if (f.categoryId) parts.push(categoryPath(catOf(f.categoryId)) || '分类');
   if (f.tagId) parts.push(tagOf(f.tagId)?.name || '标签');
@@ -2835,6 +2837,22 @@ function bindEvents() {
   });
   $('#edit-filter-groups').onclick = openFilterGroupDialog;
   $('#save-filter-shortcut').onclick = async () => {
+    const selectedFieldValues = [
+      state.filterField,
+      ...Object.entries(state.extraSlots)
+        .filter(([key, value]) => key.startsWith('field#') && value)
+        .map(([, value]) => value),
+    ].filter(Boolean);
+    for (const raw of selectedFieldValues) {
+      const parsed = parseFieldValue(raw);
+      const definition = parsed?.fieldId
+        ? fieldDefinitionForId(parsed.fieldId)
+        : fieldDefinitionForName(parsed?.name);
+      if (definition && !definition.shortcutEligible) {
+        toast(`栏目「${definition.name}」未允许保存为快捷入口`, 3200, 'error');
+        return;
+      }
+    }
     const filter = {};
     if (state.type !== 'all') filter.type = state.type;
     if (state.status) filter.status = state.status;
@@ -3557,7 +3575,9 @@ async function saveShortcutForm(event) {
     item.url = url;
   }
   if (kind === 'filter') {
+    const previousFilter = state.shortcuts.find(s => s.id === editingShortcutId)?.filter || {};
     item.filter = {
+      ...previousFilter,
       type: $('#shortcut-type').value,
       status: $('#shortcut-status').value,
       categoryId: $('#shortcut-category').value,
