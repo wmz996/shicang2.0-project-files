@@ -367,6 +367,21 @@ export function mergeFieldDefinitions(localRaw, incomingRaw) {
   };
 }
 
+/** 选中记录导出时，只携带这些记录引用到的自定义定义，并保留系统字段。 */
+export function selectFieldDefinitionsForRecords(raw, records = []) {
+  const definitions = normalizeFieldDefinitions(raw || {});
+  const ids = new Set(records.flatMap(record =>
+    (record.fields || []).map(field => field.fieldId).filter(Boolean)));
+  const names = new Set(records.flatMap(record =>
+    (record.fields || []).map(field => field.name).filter(Boolean)));
+  return {
+    schemaVersion: 1,
+    fields: definitions.fields.filter(field =>
+      field.kind === 'builtin' || ids.has(field.id) || names.has(field.name)
+      || (field.legacyNames || []).some(name => names.has(name))),
+  };
+}
+
 /** 自定义字段（KeePass 风格的具名值）。永远保留，不随界面模板变化。 */
 export function normalizeFields(list) {
   if (!Array.isArray(list)) return [];
