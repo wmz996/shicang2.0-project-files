@@ -1065,13 +1065,16 @@ function renderLayoutSummary() {
 }
 
 function renderFieldNames() {
+  const names = new Set(state.fieldNames || []);
+  for (const field of state.fieldDefinitions?.fields || []) {
+    names.add(field.name);
+    for (const alias of field.legacyNames || []) names.add(alias);
+  }
+  const values = [...names].filter(Boolean);
   const box = $('#field-name-list');
-  if (!box) return;
-  box.innerHTML = state.fieldNames.length
-    ? state.fieldNames.map(name => `<span class="field-chip">${esc(name)}<button type="button" data-remove-field-name="${esc(name)}" aria-label="删除">×</button></span>`).join('')
-    : '<p class="hint">还没有。加几个常用名字，编辑时点一下就能填，筛选里也能直接用。</p>';
+  if (box) box.innerHTML = values.map(name => `<span class="field-chip">${esc(name)}</span>`).join('');
   const list = $('#field-name-options');
-  if (list) list.innerHTML = state.fieldNames.map(name => `<option value="${esc(name)}"></option>`).join('');
+  if (list) list.innerHTML = values.map(name => `<option value="${esc(name)}"></option>`).join('');
 }
 
 async function addFieldName(name) {
@@ -1082,6 +1085,143 @@ async function addFieldName(name) {
     await setMeta('fieldNames', state.fieldNames);
   }
   renderFieldNames();
+}
+
+function fieldDefinitionForName(name) {
+  const key = String(name || '').trim().normalize('NFKC').toLocaleLowerCase();
+  return (state.fieldDefinitions?.fields || []).find(field =>
+    [field.name, ...(field.legacyNames || [])]
+      .some(candidate => String(candidate || '').trim().normalize('NFKC').toLocaleLowerCase() === key)) || null;
+}
+function fieldDefinitionForId(id) {
+  return (state.fieldDefinitions?.fields || []).find(field => field.id === id) || null;
+}
+function renderFieldDefinitions() {
+  const box = $('#field-definition-list');
+  if (!box) return;
+  const fields = [...(state.fieldDefinitions?.fields || [])]
+    .sort((a, b) => Number(a.archived) - Number(b.archived) || a.order - b.order || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  const mediaNames = { image: '图片', video: '视频', text: '文本', web: '网址' };
+  box.innerHTML = fields.map(field => {
+    const scopes = field.appliesTo.map(key => mediaNames[key]).filter(Boolean).join(' / ') || '全部';
+    const flags = [
+      field.visible && !field.archived ? '编辑显示' : '编辑隐藏',
+      field.filterable && !field.archived ? '参与筛选' : '不参与筛选',
+      field.shortcutEligible && !field.archived ? '可存为快捷入口' : '不用于快捷入口',
+    ];
+    return `<div class="field-definition-row ${field.archived ? 'is-archived' : ''}">
+      <div class="field-definition-main">
+        <div class="field-definition-title">${esc(field.name)}
+          <span class="badge">${field.kind === 'builtin' ? '系统' : '自定义'}</span>
+          ${field.archived ? '<span class="badge">已停用</span>' : ''}
+        </div>
+        <div class="field-definition-meta">${esc(scopes)} · ${esc(field.type)}${field.type === 'select' ? ` · ${field.options.length} 个选项` : ''}</div>
+        <div class="field-definition-flags">${flags.map(flag => `<span>${flag}</span>`).join('')}</div>
+      </div>
+      <div class="field-definition-actions">
+        <button class="ghost-btn" data-field-edit="${esc(field.id)}">设置</button>
+        ${field.kind === 'custom' ? field.archived
+          ? `<button class="small-btn" data-field-restore="${esc(field.id)}">恢复</button>`
+          : `<button class="ghost-btn" data-field-archive="${esc(field.id)}">停用</button>` : ''}
+      </div>
+    </div>`;
+  }).join('') || '<p class="hint">还没有栏目定义。</p>';
+}
+function openFieldDefinitionDialog(id = null) {
+  const existing = id ? fieldDefinitionForId(id) : null;
+  if (id && !existing) return;
+  const builtin = existing?.kind === 'builtin';
+  const mediaNames = { image: '图片', video: '视频', text: '文本', web: '网址' };
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet compact-sheet';
+  const selectedTypes = existing?.appliesTo || ['image', 'video', 'text', 'web'];
+  dialog.innerHTML = `<form id="field-definition-form">
+    <div class="sheet-head"><div><p class="eyebrow">FIELD TEMPLATE</p><h2>${existing ? '设置栏目' : '新增栏目'}</h2></div><button type="button" class="icon-btn" data-close>×</button></div>
+    <div class="sheet-body field-template-form-grid">
+      <label class="field"><span>栏目名称</span><input id="field-def-name" maxlength="60" required value="${esc(existing?.name || '')}" placeholder="例如：作者、摄影师、出版社"></label>
+      <label class="field"><span>输入方式</span><select id="field-def-type" ${builtin ? 'disabled' : ''}>
+        ${FIELD_TYPES.map(type => `<option value="${type}" ${(existing?.type || 'text') === type ? 'selected' : ''}>${({text:'文本',number:'数字',date:'日期',url:'网址',select:'单选'})[type]}</option>`).join('')}
+      </select></label>
+      <div class="field"><span>适用媒体类型</span><div class="field-template-checks">
+        ${Object.entries(mediaNames).map(([key,label]) => `<label class="check-row"><input type="checkbox" data-field-media="${key}" ${selectedTypes.includes(key) ? 'checked' : ''} ${builtin ? 'disabled' : ''}><span>${label}</span></label>`).join('')}
+      </div></div>
+      <label class="field" id="field-def-options-wrap" ${(existing?.type || 'text') === 'select' ? '' : 'hidden'}><span>单选选项（每行一个）</span><textarea id="field-def-options" rows="4" placeholder="选项一\n选项二\n选项三">${esc((existing?.options || []).join('\n'))}</textarea></label>
+      <label class="field"><span>输入提示</span><input id="field-def-placeholder" maxlength="120" value="${esc(existing?.placeholder || '')}" placeholder="给录入者看的简短提示"></label>
+      <div class="field"><span>使用位置（分别控制）</span>
+        <label class="check-row"><input id="field-def-visible" type="checkbox" ${existing?.visible !== false ? 'checked' : ''}><span>在编辑页显示</span></label>
+        <label class="check-row"><input id="field-def-filterable" type="checkbox" ${existing?.filterable !== false ? 'checked' : ''}><span>参与筛选</span></label>
+        <label class="check-row"><input id="field-def-shortcut" type="checkbox" ${existing?.shortcutEligible !== false ? 'checked' : ''}><span>允许保存为快捷入口</span></label>
+      </div>
+      ${builtin ? '<p class="hint">系统栏目受保护，不能删除或改变底层数据类型。</p>' : '<p class="hint">停用栏目只会隐藏入口，已有资料中的值仍会保留。</p>'}
+    </div>
+    <div class="sheet-foot"><button type="button" class="secondary-btn" data-close>取消</button><button type="submit" class="primary-btn">保存栏目</button></div>
+  </form>`;
+  document.body.appendChild(dialog);
+  const typeSelect = $('#field-def-type', dialog);
+  typeSelect.addEventListener('change', () => {
+    $('#field-def-options-wrap', dialog).hidden = typeSelect.value !== 'select';
+  });
+  dialog.addEventListener('click', event => {
+    if (event.target.closest('[data-close]')) dialog.close();
+  });
+  $('#field-definition-form', dialog).addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = $('#field-def-name', dialog).value.trim();
+    if (!name) return;
+    const appliesTo = [...dialog.querySelectorAll('[data-field-media]:checked')].map(input => input.dataset.fieldMedia);
+    const nextScope = builtin ? existing.appliesTo : appliesTo;
+    if (!nextScope.length) { toast('至少选择一种适用媒体类型', 2800, 'error'); return; }
+    const duplicate = (state.fieldDefinitions.fields || []).find(field =>
+      field.id !== existing?.id && !field.archived
+      && field.name.normalize('NFKC').toLocaleLowerCase() === name.normalize('NFKC').toLocaleLowerCase()
+      && field.appliesTo.some(type => nextScope.includes(type)));
+    if (duplicate) { toast('这个媒体范围里已经有同名栏目，请换个名称', 3200, 'error'); return; }
+    const legacyNames = [...(existing?.legacyNames || [])];
+    if (existing && existing.name !== name && !legacyNames.includes(existing.name)) legacyNames.push(existing.name);
+    const definition = normalizeFieldDefinition({
+      ...(existing || {}),
+      id: existing?.id || uid(),
+      name,
+      type: builtin ? existing.type : typeSelect.value,
+      appliesTo: nextScope,
+      visible: $('#field-def-visible', dialog).checked,
+      filterable: $('#field-def-filterable', dialog).checked,
+      shortcutEligible: $('#field-def-shortcut', dialog).checked,
+      placeholder: $('#field-def-placeholder', dialog).value,
+      options: typeSelect.value === 'select'
+        ? $('#field-def-options', dialog).value.split('\n').map(value => value.trim()).filter(Boolean)
+        : [],
+      legacyNames,
+      archived: existing?.archived || false,
+      order: existing?.order ?? (state.fieldDefinitions.fields.length + 1) * 10,
+    });
+    const fields = [...state.fieldDefinitions.fields];
+    const index = fields.findIndex(field => field.id === definition.id);
+    if (index >= 0) fields[index] = definition;
+    else fields.push(definition);
+    state.fieldDefinitions = normalizeFieldDefinitions({ fields });
+    await setMeta('fieldDefinitions', state.fieldDefinitions);
+    renderFieldDefinitions();
+    renderFieldNames();
+    renderFilterGroups();
+    dialog.close();
+    toast('栏目模板已保存');
+  });
+  dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 120));
+  dialog.showModal();
+}
+async function archiveFieldDefinition(id, archived) {
+  const field = fieldDefinitionForId(id);
+  if (!field || field.kind === 'builtin') return;
+  state.fieldDefinitions = normalizeFieldDefinitions({
+    fields: state.fieldDefinitions.fields.map(item => item.id === id
+      ? { ...item, archived: Boolean(archived) } : item),
+  });
+  await setMeta('fieldDefinitions', state.fieldDefinitions);
+  renderFieldDefinitions();
+  renderFieldNames();
+  renderFilterGroups();
+  toast(archived ? '栏目已停用，历史值仍保留' : '栏目已恢复');
 }
 
 function applyEditorLayout() {
