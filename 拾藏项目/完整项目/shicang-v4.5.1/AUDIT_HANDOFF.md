@@ -126,7 +126,7 @@
 
 ## 9. 最新提交 SHA 与可复现的测试命令
 
-- 最新测试日志提交 SHA：`4ab62a29814bb388a6a2d0d9aa0ceb3be9305871`；此 SHA 包含两套测试日志与语法检查日志。
+- 首次完整对照测试日志提交 SHA：`4ab62a29814bb388a6a2d0d9aa0ceb3be9305871`；此 SHA 包含两套测试日志与语法检查日志。
 - 自动测试：`cd 拾藏项目/完整项目/shicang-v4.5.1 && npm test`（Node.js 18+）；CI 使用 Node.js 20.20.2。
 - 语法检查：`for f in src/*.js tests/*.js; do node --check "$f"; done`。
 - 本地运行：`cd 拾藏项目/完整项目/shicang-v4.5.1 && python3 -m http.server 8000`，浏览器打开 `http://localhost:8000/`。
