@@ -4,8 +4,8 @@
 
 **整个米仓项目（所有版本、分支、对话、AI 和开发者）的权威规则位于仓库根目录：**
 
-- [PROJECT_RULES.md](../../../../../../PROJECT_RULES.md)
-- [WORK_LOG.md](../../../../../../WORK_LOG.md)
+- [PROJECT_RULES.md](../../../../PROJECT_RULES.md)
+- [WORK_LOG.md](../../../../WORK_LOG.md)
 
 接手任何版本前，先读取根目录规则与总工作日志，再读取本版本的 `STATUS.md`、`docs/PROJECT_LOG.md`、`docs/ROADMAP.md`、`AUDIT_HANDOFF.md` 和 `docs/AI_HANDOFF.md`。
 
