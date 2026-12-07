@@ -42,6 +42,34 @@ jobs:
           echo "4.5.1 review exit: $review_code"
           if [ "$baseline_code" -ne 0 ] || [ "$review_code" -ne 0 ]; then exit 1; fi
 
+      - name: Check JavaScript syntax and local imports
+        if: always()
+        shell: bash
+        run: |
+          cd "拾藏项目/完整项目/shicang-v4.5.1"
+          mkdir -p docs/test-logs
+          : > docs/test-logs/syntax-check.log
+          for file in src/*.js tests/*.js; do
+            echo "CHECK $file" | tee -a docs/test-logs/syntax-check.log
+            node --check "$file" >> docs/test-logs/syntax-check.log 2>&1 || exit 1
+          done
+          node --input-type=module <<'NODE' >> docs/test-logs/syntax-check.log
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const files = [...fs.readdirSync('src').filter(x => x.endsWith('.js')).map(x => path.join('src', x)),
+                         ...fs.readdirSync('tests').filter(x => x.endsWith('.js')).map(x => path.join('tests', x))];
+          const missing = [];
+          for (const file of files) {
+            const source = fs.readFileSync(file, 'utf8');
+            for (const match of source.matchAll(/(?:from|import)\\s*['"](.\\/[^'"]+)['"]/g)) {
+              const target = path.resolve(path.dirname(file), match[1]);
+              if (!fs.existsSync(target)) missing.push(file + ' -> ' + match[1]);
+            }
+          }
+          if (missing.length) { console.error('Missing local imports:', missing.join('\\n')); process.exit(1); }
+          console.log('All local static imports resolve.');
+          NODE
+
       - name: Commit test logs to the same review branch
         if: always()
         shell: bash
