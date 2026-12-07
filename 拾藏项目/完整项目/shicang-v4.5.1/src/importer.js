@@ -36,18 +36,30 @@ function firstHeading(html) {
   return match ? stripHtml(match[1]).slice(0, 120) : '';
 }
 
-/** TXT 里按「第 N 章 / Chapter N / 卷」切分，切不出来就是一整篇。 */
+/** 只识别明确章节标题；普通编号清单需满足连续编号和足够长正文才会被当成章节。 */
 export function splitChapters(text) {
   const source = String(text || '');
-  const pattern = /^(?:\s*)(第[零一二三四五六七八九十百千0-9]{1,6}[章节回卷篇部][^\n]{0,40}|Chapter\s+\d+[^\n]{0,40}|[0-9]{1,3}[、.．][^\n]{0,40})$/gim;
-  const marks = [];
+  const explicit = /^(?:\s*)(第[零一二三四五六七八九十百千0-9]{1,6}[章节回卷篇部][^\n]{0,60}|Chapter\s+\d+[^\n]{0,60})$/gim;
+  let marks = [];
   let match;
-  while ((match = pattern.exec(source))) marks.push({ index: match.index, title: match[0].trim() });
+  while ((match = explicit.exec(source))) marks.push({ index: match.index, title: match[0].trim() });
+  if (marks.length < 2) {
+    const numeric = /^(\s*)(\d{1,4})[、.．]\s*([^\n]{0,60})$/gm;
+    const candidates = [];
+    while ((match = numeric.exec(source))) candidates.push({ index: match.index, number: Number(match[2]), title: match[0].trim() });
+    const sequential = candidates.length >= 3 && candidates[0].number <= 2
+      && candidates.every((item, i) => i === 0 || item.number === candidates[i - 1].number + 1);
+    if (sequential) {
+      const lengths = candidates.map((item, i) => source.slice(item.index, candidates[i + 1]?.index ?? source.length).trim().length);
+      if (lengths.filter(length => length >= 80).length >= Math.ceil(lengths.length * 0.75)) {
+        marks = candidates.map(({ index, title }) => ({ index, title }));
+      }
+    }
+  }
   if (marks.length < 2) return [];
   const chapters = [];
   for (let i = 0; i < marks.length; i++) {
-    const start = marks[i].index;
-    const end = i + 1 < marks.length ? marks[i + 1].index : source.length;
+    const start = marks[i].index, end = i + 1 < marks.length ? marks[i + 1].index : source.length;
     const body = source.slice(start, end).trim();
     if (body.length > 20) chapters.push({ title: marks[i].title.slice(0, 120), text: body });
   }

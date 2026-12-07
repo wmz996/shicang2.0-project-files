@@ -102,7 +102,7 @@ export function normalizeRecord(raw = {}) {
   c.textContent = cleanText(c.textContent, 400000);
   c.chapters = (Array.isArray(c.chapters) ? c.chapters : []).map(ch => ({
     title: cleanText(ch?.title, 120) || '未命名章节',
-    text: cleanText(ch?.text, 400000),
+    text: cleanText(ch?.text, 5000000),
   })).filter(ch => ch.text).slice(0, 400);
   r.fields = normalizeFields(r.fields);
   r.createdAt = r.createdAt || base.createdAt;
@@ -120,7 +120,7 @@ export function normalizeRecord(raw = {}) {
 export function resolveTextPayload(textContent = '', chapters = [], selectedIndices = null) {
   const normalized = (Array.isArray(chapters) ? chapters : []).map(ch => ({
     title: cleanText(ch?.title, 120) || '未命名章节',
-    text: cleanText(ch?.text, 400000),
+    text: cleanText(ch?.text, 5000000),
   })).filter(ch => ch.text);
   const selected = normalized.filter((_, index) =>
     !(selectedIndices instanceof Set) || selectedIndices.has(index));
@@ -129,7 +129,7 @@ export function resolveTextPayload(textContent = '', chapters = [], selectedIndi
     chapters: kept,
     textContent: kept.length
       ? kept.map(ch => `【${ch.title}】\n${ch.text}`).join('\n\n')
-      : cleanText(textContent, 400000),
+      : cleanText(textContent, 5000000),
   };
 }
 

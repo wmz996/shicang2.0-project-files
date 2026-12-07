@@ -1448,3 +1448,14 @@ body.has-wallpaper .help-sheet { backdrop-filter: blur(14px) saturate(1.05); -we
   #library-view .density button { padding: 2px 6px; font-size: 10px; }
   #library-view #select-mode { padding: 3px 2px; font-size: 11px; }
 }
+
+
+/* 4.5.1 follow-up: timecode and chapter-range controls. */
+.timecode-inputs { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 4px; }
+.timecode-inputs input { min-width: 0; text-align: center; font-variant-numeric: tabular-nums; padding: 8px 4px; }
+.timecode-inputs i { color: var(--ink-2); font-style: normal; }
+.timecode-hint { grid-column: 1 / -1; }
+.chapter-range-pick { display: flex; align-items: center; gap: 6px; padding: 7px 0; flex-wrap: wrap; }
+.chapter-range-pick span { color: var(--ink-2); font-size: 12px; }
+.chapter-range-pick input { width: 76px; min-height: 34px; padding: 5px 7px; }
+.chapter-range-pick i { color: var(--ink-3); font-style: normal; }

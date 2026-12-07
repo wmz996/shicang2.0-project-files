@@ -39,7 +39,7 @@ const DEFAULT_SHORTCUTS = [
 ];
 
 // 六组筛选：两行三列，顺序和显示字段都能改。
-const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'rights', 'sort', 'tag'];
+const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'field', 'sort', 'tag'];
 export const FILTER_DIMENSIONS = {
   type: { label: '类型' }, category: { label: '分类' }, status: { label: '状态' },
   rights: { label: '版权' }, sort: { label: '排序' }, tag: { label: '标签' },
@@ -1181,12 +1181,33 @@ function renderChapterList() {
   if (!box) return;
   if (!state.chapters.length) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="chapter-head"><b>${state.chapters.length} 章</b><button type="button" class="text-btn" data-chapter-all>全选</button></div>
+    <div class="chapter-range-pick"><span>按章节范围导入</span><input id="chapter-range-from" type="number" min="1" max="${state.chapters.length}" value="1" aria-label="起始章节"><i>至</i><input id="chapter-range-to" type="number" min="1" max="${state.chapters.length}" value="${state.chapters.length}" aria-label="结束章节"><button type="button" class="small-btn" data-chapter-range>应用</button></div>
     <div class="chapter-scroll">${state.chapters.map((ch, index) => `<label class="chapter-row"><input type="checkbox" data-chapter-toggle="${index}" ${state.chapterPick.has(index) ? 'checked' : ''}><span>${esc(ch.title)}</span><small>${ch.text.length} 字</small></label>`).join('')}</div>`;
 }
 
 /* ---------- 视频保存方式 ---------- */
 function currentVideoMode() {
   return $('input[name="video-mode"]:checked')?.value || 'full';
+}
+function clipTimeSeconds(which) {
+  const parts = $('[data-clip-time]').filter(input => input.dataset.clipTime === which);
+  const get = unit => Number(parts.find(input => input.dataset.unit === unit)?.value) || 0;
+  return get('h') * 3600 + get('m') * 60 + get('s');
+}
+function setClipTimeParts(startSeconds = 0, endSeconds = 8) {
+  for (const [which, total] of [['start', startSeconds], ['end', endSeconds]]) {
+    const safe = Math.max(0, Math.floor(Number(total) || 0));
+    const values = { h: Math.floor(safe / 3600), m: Math.floor((safe % 3600) / 60), s: safe % 60 };
+    for (const input of $('[data-clip-time]').filter(item => item.dataset.clipTime === which)) {
+      input.value = String(values[input.dataset.unit] ?? 0);
+    }
+  }
+  syncClipTimeFields();
+}
+function syncClipTimeFields() {
+  const start = clipTimeSeconds('start'), end = clipTimeSeconds('end');
+  $('#clip-from').value = String(start);
+  $('#clip-length').value = String(Math.max(0, end - start));
 }
 function updateVideoModeFields() {
   const mode = currentVideoMode();
@@ -1202,8 +1223,9 @@ function updateVideoModeFields() {
     $('#clip-range').classList.add('hidden');
   }
   $('#video-mode-hint').textContent = support
-    ? '保存时会显示进度，可以中途取消。截取片段会转成 WebM。'
+    ? '使用 时:分:秒 设置开始和结束位置；例如 01:15:30。截取片段会转成 WebM。'
     : '当前浏览器不能截取片段，但可以只留几张截图。';
+  syncClipTimeFields();
 }
 
 /* ---------- 编辑器 ---------- */
@@ -1384,14 +1406,11 @@ function openEditor(record = null) {
   $('#found-at').value = c.foundAt || '';
   $('#status').value = c.status || 'triage';
   $('#rating').value = String(c.rating || 0);
-  $('#rights').value = c.rights || 'unmarked';
   $('#local-path').value = c.localPath || '';
   $('#image-count').value = c.imageCount ?? '';
   $('#video-count').value = c.videoCount ?? '';
-  $('#quantity-note').value = c.quantityNote || '';
   $('#subjects').value = (c.subjects || []).join(', ');
-  $('#clip-start').value = c.previewClip?.start ?? '';
-  $('#clip-end').value = c.previewClip?.end ?? '';
+  setClipTimeParts(0, 8);
   // 自定义字段（KeePass 风格的具名值，永远可加）
   $('#custom-fields').innerHTML = '';
   for (const field of r.fields || []) addCustomFieldRow(field.name, field.value, field.type);
@@ -1491,6 +1510,13 @@ async function saveEditor(event) {
     if (!await askConfirm(`好像已经存过类似的：${names}。\n继续保存会多出一条，确定吗？`, '仍然保存')) return;
   }
   const saveBtn = $('#save-record');
+  if (currentVideoMode() === 'clip') {
+    syncClipTimeFields();
+    if (clipTimeSeconds('end') <= clipTimeSeconds('start')) {
+      toast('结束位置必须晚于开始位置', 3200, 'error');
+      return;
+    }
+  }
   saveBtn.disabled = true;
 
   const type = $('input[name="type"]:checked').value;
@@ -1500,19 +1526,11 @@ async function saveEditor(event) {
     foundAt: $('#found-at').value,
     status: $('#status').value,
     rating: Number($('#rating').value),
-    rights: $('#rights').value,
     localPath: $('#local-path').value.trim(),
     imageCount: $('#image-count').value === '' ? null : Number($('#image-count').value),
     videoCount: $('#video-count').value === '' ? null : Number($('#video-count').value),
-    quantityNote: $('#quantity-note').value.trim(),
     subjects: $('#subjects').value.split(/[,，]/).map(x => x.trim()).filter(Boolean),
     ...resolveTextPayload($('#text-content').value, state.chapters, state.chapterPick),
-    previewClip: (() => {
-      const start = Number($('#clip-start').value);
-      const end = Number($('#clip-end').value);
-      if (!Number.isFinite(start) && !Number.isFinite(end)) return null;
-      return { start: Number.isFinite(start) ? start : 0, end: Number.isFinite(end) ? end : null };
-    })(),
   };
 
   const tagNames = normalizeTagList($('#tags').value);
@@ -1578,6 +1596,10 @@ async function saveEditor(event) {
         if (isVideo && videoMode === 'clip') {
           const from = Math.max(0, Number($('#clip-from').value) || 0);
           const length = Math.max(1, Number($('#clip-length').value) || 8);
+          const originalVideo = await probeVideo(file);
+          if (originalVideo.duration && from + length > originalVideo.duration + 0.25) {
+            throw new Error('结束位置超过原视频时长（' + formatDuration(originalVideo.duration) + '）');
+          }
           saveBtn.textContent = '截取片段…';
           blob = await clipVideo(file, {
             start: from, end: from + length,
@@ -2609,6 +2631,7 @@ function bindEvents() {
 
   // 编辑器
   $('#record-form').addEventListener('submit', saveEditor);
+  $('#clip-range').addEventListener('input', syncClipTimeFields);
   $('#add-field').onclick = () => { addCustomFieldRow('', ''); };
   $('#custom-fields').addEventListener('input', event => {
     const row = event.target.closest('[data-field-row]');
@@ -2626,12 +2649,19 @@ function bindEvents() {
     event.target.value = '';
   };
   $('#chapter-list').addEventListener('click', event => {
+    const range = event.target.closest('[data-chapter-range]');
+    if (range) {
+      const from = Math.max(1, Number($('#chapter-range-from').value) || 1);
+      const to = Math.min(state.chapters.length, Number($('#chapter-range-to').value) || state.chapters.length);
+      if (to < from) { toast('结束章节不能早于开始章节', 3000, 'error'); return; }
+      state.chapterPick = new Set(Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i));
+      applyChapterPick(); renderChapterList(); return;
+    }
     const toggle = event.target.closest('[data-chapter-toggle]');
     if (toggle) {
       const index = Number(toggle.dataset.chapterToggle);
       state.chapterPick.has(index) ? state.chapterPick.delete(index) : state.chapterPick.add(index);
-      applyChapterPick();
-      renderChapterList();
+      applyChapterPick(); renderChapterList();
     }
     const all = event.target.closest('[data-chapter-all]');
     if (all) { state.chapters.forEach((_, i) => state.chapterPick.add(i)); applyChapterPick(); renderChapterList(); }
@@ -3238,7 +3268,7 @@ async function boot() {
   await loadShortcuts();
   loadCollapse();
   const savedGroups = await getMeta('filterGroups');
-  if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups;
+  if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups.map(key => key === 'rights' ? 'field' : key);
   const savedTagGroups = await getMeta('tagGroups');
   if (Array.isArray(savedTagGroups) && !state.tagGroups.length) state.tagGroups = savedTagGroups.map(String).filter(Boolean);
   const savedFieldNames = await getMeta('fieldNames');
