@@ -21,7 +21,7 @@
 - `meta` 新增：`filterGroups`（六个筛选维度 key）、`editorHidden`（被隐藏的编辑块 key 数组）。
 - 备份 `manifest.formatVersion` 升到 4，并在第一包里多一份 `records.csv`。导入仍接受 v3 与 0.2.0 旧包。
 
-## 记录（records）
+## 记录（records）\n\n\`type\` 是资料库列表使用的主类型标签（image / video / web / text），不是内容互斥开关。同一条记录可同时拥有多个 `assetIds`（图片与视频附件）、多个 `links`、`content.textContent` 与 `content.chapters`。主类型切换不应删除其它内容字段。4.5.1 审查构建保持数据库 v3 与备份格式 v4，不引入迁移。
 
 ```json
 {
