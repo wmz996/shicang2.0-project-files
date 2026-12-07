@@ -3093,6 +3093,23 @@ function bindEvents() {
     const btn = event.target.closest('[data-preset]');
     if (btn) saveAppearance({ preset: btn.dataset.preset, source: 'preset' });
   });
+  $('#home-wallpaper-source').onchange = () => saveAppearance({ homeSource: $('#home-wallpaper-source').value });
+  $('#home-wallpaper-color').oninput = () => saveAppearance({ homeColor: $('#home-wallpaper-color').value });
+  $('#home-wallpaper-presets').addEventListener('click', event => {
+    const btn = event.target.closest('[data-home-preset]');
+    if (btn) saveAppearance({ homePreset: btn.dataset.homePreset, homeSource: 'preset' });
+  });
+  $('#pick-home-wallpaper').onclick = () => $('#home-wallpaper-file').click();
+  $('#home-wallpaper-file').onchange = async event => {
+    const file = event.target.files[0]; event.target.value = '';
+    if (!file) return;
+    try {
+      const image = await makeWallpaperDataUrl(file);
+      await saveAppearance({ homeImage: image, homeSource: 'custom' });
+      toast('首页背景已更新');
+    } catch (error) { toast(error?.message || '这张图片读不了，换一张试试', 4500, 'error'); }
+  };
+  $('#clear-home-wallpaper').onclick = () => saveAppearance({ homeImage: '', homeSource: 'none' });
   $('#pick-wallpaper').onclick = () => $('#wallpaper-file').click();
   $('#wallpaper-file').onchange = async event => {
     const file = event.target.files[0];
@@ -3109,7 +3126,7 @@ function bindEvents() {
     }
   };
   $('#clear-wallpaper').onclick = () => saveAppearance({ image: '', source: 'none' });
-  $('#reset-appearance').onclick = () => { saveAppearance(appearanceDefaults()); toast('已恢复默认背景'); };
+  $('#reset-appearance').onclick = () => { saveAppearance(appearanceDefaults()); toast('首页与内部背景均已恢复默认'); };
   $('#open-field-help').onclick = openFieldHelp;
   $('#open-field-help-editor').onclick = openFieldHelp;
 
@@ -3305,12 +3322,13 @@ const WALLPAPER_PRESETS = [
   ['ink', '墨灰', 'linear-gradient(160deg,#e8e6e1,#cfcbc3 50%,#a9a49b)'],
   ['rose', '藕粉', 'linear-gradient(160deg,#f6e3e6,#e9c8cf 50%,#cf9faa)'],
 ];
-function appearanceDefaults() { return { source: 'none', color: '#eef2f6', preset: 'warm', image: '', alpha: 0.92 }; }
+function appearanceDefaults() { return { source: 'none', color: '#eef2f6', preset: 'warm', image: '', alpha: 0.92, homeSource: 'none', homeColor: '#eef2f6', homePreset: 'dusk', homeImage: '' }; }
 function applyAppearance() {
   const a = { ...appearanceDefaults(), ...(state.appearance || {}) };
   const root = document.documentElement;
-  root.style.setProperty('--card-alpha', String(Math.min(1, Math.max(0.65, a.alpha || 0.92))));
+  root.style.setProperty('--card-alpha', String(Math.min(1, Math.max(0.88, a.alpha || 0.92))));
   let image = 'none';
+  let homeImage = 'none';
   // background-image 不认纯色值，包成同色渐变才画得出来（4.4 的纯色壁纸其实是失效的）。
   if (a.source === 'color') {
     const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#eef2f6';
@@ -3318,8 +3336,15 @@ function applyAppearance() {
   }
   else if (a.source === 'preset') image = (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2];
   else if (a.source === 'custom' && a.image) image = `url("${a.image}")`;
+  if (a.homeSource === 'color') {
+    const color = /^#[0-9a-f]{6}$/i.test(a.homeColor || '') ? a.homeColor : '#eef2f6';
+    homeImage = `linear-gradient(${color},${color})`;
+  } else if (a.homeSource === 'preset') homeImage = (WALLPAPER_PRESETS.find(p => p[0] === a.homePreset) || WALLPAPER_PRESETS[2])[2];
+  else if (a.homeSource === 'custom' && a.homeImage) homeImage = `url("${a.homeImage}")`;
   root.style.setProperty('--wallpaper-image', image);
+  root.style.setProperty('--home-wallpaper-image', homeImage);
   document.body.classList.toggle('has-wallpaper', image !== 'none');
+  document.body.classList.toggle('has-home-wallpaper', homeImage !== 'none');
   renderAppearanceControls();
 }
 function renderAppearanceControls() {
@@ -3335,6 +3360,16 @@ function renderAppearanceControls() {
   const presets = $('#wallpaper-presets');
   presets.innerHTML = WALLPAPER_PRESETS.map(([id, name, css]) => `<button type="button" class="preset-chip ${a.preset === id ? 'on' : ''}" data-preset="${id}" style="background:${css}"><span>${name}</span></button>`).join('');
   $('#wallpaper-note').textContent = a.image ? `已选图片（约 ${formatSize(Math.round(a.image.length * 0.75))}）` : '建议选横向、1600px 以内的图片，会自动压缩。';
+  const homeSource = $('#home-wallpaper-source');
+  if (homeSource) {
+    homeSource.value = a.homeSource;
+    $('#home-wallpaper-color-row').hidden = a.homeSource !== 'color';
+    $('#home-wallpaper-preset-row').hidden = a.homeSource !== 'preset';
+    $('#home-wallpaper-custom-row').hidden = a.homeSource !== 'custom';
+    $('#home-wallpaper-color').value = /^#[0-9a-f]{6}$/i.test(a.homeColor || '') ? a.homeColor : '#eef2f6';
+    $('#home-wallpaper-note').textContent = a.homeImage ? `已选图片（约 ${formatSize(Math.round(a.homeImage.length * 0.75))}）` : '建议选横向、1600px 以内的图片，会自动压缩。';
+    $('#home-wallpaper-presets').innerHTML = WALLPAPER_PRESETS.map(([id, name, css]) => `<button type="button" class="preset-chip ${a.homePreset === id ? 'on' : ''}" data-home-preset="${id}" style="background:${css}"><span>${name}</span></button>`).join('');
+  }
   const preview = $('#wallpaper-preview');
   preview.style.background = a.source === 'none' ? 'var(--paper-2)' : (a.source === 'custom' && a.image ? `url("${a.image}") center/cover` : (a.source === 'color' ? a.color : (WALLPAPER_PRESETS.find(p => p[0] === a.preset) || WALLPAPER_PRESETS[0])[2]));
 }
