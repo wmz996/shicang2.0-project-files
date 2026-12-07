@@ -157,3 +157,11 @@ npm test
 - 应用内程序包下载后解压，以静态服务器启动，确认所有 ES 模块依赖存在。
 
 测试日志已提交至 `docs/test-logs/baseline-4.5.0.log` 与 `docs/test-logs/npm-test.log`；基线和审查版均由同一 GitHub Actions 工作流执行。
+
+## 2026-12-07｜4.5.1 最新 CI 复核
+
+- GitHub Actions run：47803220553（completed / success）。
+- 4.5.0 基线：24/24；4.5.1 审查版：40/40；失败 0、跳过 0。
+- JS 语法检查与本地静态模块引用检查通过；审查 ZIP 构建及 Artifact 上传成功。
+- Artifact：16051697755，236,210 bytes，2026-12-21 到期；不是正式 Release。
+- 本轮没有新增 DOM 自动化或备份端到端测试；40/40 是现有 Node 自动测试数量，不代表浏览器 UI、Android 真机、系统分享或真实备份恢复通过。

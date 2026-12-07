@@ -561,3 +561,62 @@
 - 该规则约束跨版本开发、数据迁移、多端扩展、示例文案、测试质量、版本保护和改版留档。
 - 核心底线：当前产品可以轻量，但不能通过不必要的平台耦合、私有数据格式或破坏性迁移，抹掉未来多端使用和扩展的可能性。
 - 每次实质性修改必须记录基线、风险、文件、测试、手工验收、提交和遗留问题；追加项目日志并同步状态与交接。
+
+## 21. CI 日志并发修复与最新验收基线（2026-12-07）
+
+### 1. 仓库地址及分支
+- 仓库：wmz996/shicang2.0-project-files
+- 分支：audit/4.5.1-mobile-search-mixed-media
+- 修改前 HEAD：cc0d4569810dc6fbbfa02a4b01fd191ce936a8a7
+- 工作流修正提交：24e76af83fc606df39df697738c3e62de2d1796c
+- 最新日志提交 / 当前记录 HEAD：cc0d4569810dc6fbbfa02a4b01fd191ce936a8a7
+
+### 2. 修改目标版本目录
+- 应用目标目录：拾藏项目/完整项目/shicang-v4.5.1/
+- 工作流文件位于仓库根目录：.github/workflows/micang-review-tests.yml。
+- 本轮没有修改应用功能代码；只调整审查 CI 的并发控制和静态 import 检查正则。
+
+### 3. 改动前基线：测试数量、已知失败
+- 4.5.0：24/24。
+- 4.5.1：本轮最新完整运行确认 40/40。
+- 已知未完成：栏目模板 DOM 自动化、备份/恢复端到端专项测试、Android 真机与网盘分享验收。
+- 历史失败保留：run 47791303560 在提交测试日志步骤失败；run 47803172123 在静态 import 检查步骤失败（正则转义错误，已修正）。
+
+### 4. 审计问题、文件改动与风险
+**A. 并发运行争抢同一测试日志目录**
+- 文件：.github/workflows/micang-review-tests.yml
+- 改动：增加 concurrency group，cancel-in-progress=false。
+- 风险：同分支 CI 排队执行，反馈略慢；不影响应用运行和用户数据。
+
+**B. 静态 import 检查脚本转义**
+- 文件：.github/workflows/micang-review-tests.yml
+- 改动：将第一次编辑时多转义的正则修正为原有预期模式。
+- 风险：检查逻辑不变；已由后续成功 CI 实际执行。
+
+### 5. 自动测试与手工验收
+- 最新成功 CI：run 47803220553，completed / success。
+- 4.5.0：24/24；4.5.1：40/40；失败 0、跳过 0。
+- JS 语法、本地静态模块引用检查、独立审查 ZIP 构建和 Artifact 上传均通过。
+- Artifact：16051697755，236,210 bytes，2026-12-21 到期；临时审查包，不是正式 Release。
+- 复现：cd 拾藏项目/完整项目/shicang-v4.5.1 && npm test；语法检查：for f in src/*.js tests/*.js; do node --check "$f"; done。
+- 本轮没有进行浏览器 DOM 或 Android 真机手工验收。
+
+### 6. 混合媒体场景
+- 现有混合记录模型与主类型切换逻辑未修改。
+- 当前测试日志仍包含附件、网址、正文和章节保留相关模型测试；真实 UI 新增/编辑/重开及单条 ZIP 往返仍待手工验收。
+
+### 7. 数据迁移与格式兼容
+- 本轮未修改 IndexedDB v3、备份格式 v4、records/assets 结构或迁移逻辑。
+- 4.5.0 目录、原 ZIP、main、正式 tag、Release 和线上入口未修改。
+
+### 8. 未验证环境
+- Android 真机：待 iQOO / OriginOS，Edge、Chrome、Cromite；360px / 390px 视口。
+- Android 系统分享面板与网盘 App：待实测。
+- 桌面 Chromium / Edge 最新稳定版 DOM 操作：待实测。
+- 真实低配额、4GB 以上 ZIP、Safari IndexedDB 配额与后台驱逐：仍未验证。
+
+### 9. 最新 SHA 与复现命令
+- 当前记录 HEAD：cc0d4569810dc6fbbfa02a4b01fd191ce936a8a7。
+- 最新 CI：47803220553。
+- 命令：npm test；for f in src/*.js tests/*.js; do node --check "$f"; done。
+- 本轮仅修复 CI 工作流，不代表 4.5.1 已完成发布验收；继续保持审查分支，不合并、不发布。
