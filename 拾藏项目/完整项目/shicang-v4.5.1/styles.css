@@ -1629,15 +1629,16 @@ body.has-wallpaper, body.has-home-wallpaper { text-rendering: optimizeLegibility
 .field-definition-row {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px;
   align-items:center; padding:10px 12px; border:1px solid var(--line);
-  border-radius:12px; background:var(--surface);
+  border-radius:12px; background:var(--card);
 }
+.field-definition-title .badge { font-size:10px; font-weight:550; color:var(--ink-2); background:var(--paper-2); border-radius:999px; padding:2px 6px; }
 .field-definition-main { min-width:0; display:grid; gap:4px; }
 .field-definition-title { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-weight:650; }
 .field-definition-meta { color:var(--ink-3); font-size:12px; line-height:1.45; }
 .field-definition-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
 .field-definition-actions button { min-height:32px; padding:4px 9px; }
 .field-definition-flags { display:flex; flex-wrap:wrap; gap:5px; }
-.field-definition-flags span { font-size:11px; color:var(--ink-2); background:var(--surface-2); border-radius:999px; padding:2px 7px; }
+.field-definition-flags span { font-size:11px; color:var(--ink-2); background:var(--paper-2); border-radius:999px; padding:2px 7px; }
 .field-definition-row.is-archived { opacity:.62; }
 .field-template-form-grid { display:grid; gap:12px; }
 .field-template-checks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
