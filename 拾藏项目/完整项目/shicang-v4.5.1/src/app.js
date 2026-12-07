@@ -1233,6 +1233,7 @@ function openFieldDefinitionDialog(id = null) {
       placeholder: $('#field-def-placeholder', dialog).value,
       options: selectedOptions,
       legacyNames,
+      customized: builtin ? true : false,
       archived: existing?.archived || false,
       order: existing?.order ?? (state.fieldDefinitions.fields.length + 1) * 10,
     });
