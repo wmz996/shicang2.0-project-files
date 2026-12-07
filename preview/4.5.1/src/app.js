@@ -1707,7 +1707,71 @@ function findDuplicates(record, title) {
 }
 
 
-/* ---------- 详情 ---------- */
+/* ---------- 阅读器与详情 ---------- */
+const READER_PREFS_KEY = 'micang-reader-prefs-review-451';
+const READER_DEFAULTS = { fontSize: 18, lineHeight: 1.85, background: 'paper' };
+let readerPrefs = { ...READER_DEFAULTS };
+let readerRecordId = null, readerChapterIndex = 0, readerPageIndex = 0, readerPages = [];
+
+function paginateReaderText(text, limit = 12000) {
+  const paragraphs = String(text || '').split(/\n{2,}/);
+  const pages = [];
+  let current = '';
+  const push = () => { if (current.trim()) pages.push(current); current = ''; };
+  for (const paragraph of paragraphs) {
+    if (paragraph.length > limit) {
+      push();
+      for (let i = 0; i < paragraph.length; i += limit) pages.push(paragraph.slice(i, i + limit));
+      continue;
+    }
+    const next = current ? current + '\n\n' + paragraph : paragraph;
+    if (next.length > limit) { push(); current = paragraph; }
+    else current = next;
+  }
+  push();
+  return pages.length ? pages : [''];
+}
+function saveReaderPrefs() {
+  try { localStorage.setItem(READER_PREFS_KEY, JSON.stringify(readerPrefs)); } catch {}
+}
+function openReader(record) {
+  const chapters = record.content?.chapters || [];
+  if (!chapters.length && !record.content?.textContent) return;
+  try { readerPrefs = { ...READER_DEFAULTS, ...JSON.parse(localStorage.getItem(READER_PREFS_KEY) || '{}') }; } catch { readerPrefs = { ...READER_DEFAULTS }; }
+  readerRecordId = record.id; readerChapterIndex = 0; readerPageIndex = 0;
+  renderReader();
+  $('#reader-dialog').showModal();
+}
+function renderReader() {
+  const record = state.records.find(item => item.id === readerRecordId);
+  if (!record) return;
+  const chapters = record.content?.chapters?.length ? record.content.chapters : [{ title: '正文', text: record.content?.textContent || '' }];
+  readerChapterIndex = Math.max(0, Math.min(readerChapterIndex, chapters.length - 1));
+  const chapter = chapters[readerChapterIndex];
+  readerPages = paginateReaderText(chapter.text);
+  readerPageIndex = Math.max(0, Math.min(readerPageIndex, readerPages.length - 1));
+  const toc = chapters.length > 1 ? '<aside class="reader-toc"><b>目录 · ' + chapters.length + ' 章</b>' +
+    chapters.map((item, i) => '<button type="button" data-reader-chapter="' + i + '" class="' + (i === readerChapterIndex ? 'active' : '') + '">' + (i + 1) + '. ' + esc(item.title) + '</button>').join('') + '</aside>' : '';
+  const content = '<div class="reader-shell">' +
+    '<header class="reader-header"><div><p class="eyebrow">READING</p><h2>' + esc(record.title) + '</h2></div><button class="icon-btn" data-reader-close aria-label="关闭阅读器">×</button></header>' +
+    '<div class="reader-toolbar"><button type="button" data-reader-font="-1">A−</button><input type="range" min="14" max="28" step="1" data-reader-font-size value="' + readerPrefs.fontSize + '" aria-label="字号"><button type="button" data-reader-font="1">A＋</button>' +
+    '<label>行距 <input type="range" min="1.4" max="2.2" step="0.05" data-reader-line value="' + readerPrefs.lineHeight + '"></label>' +
+    '<select data-reader-background aria-label="阅读背景"><option value="paper"' + (readerPrefs.background === 'paper' ? ' selected' : '') + '>纸白</option><option value="sepia"' + (readerPrefs.background === 'sepia' ? ' selected' : '') + '>护眼暖色</option><option value="dark"' + (readerPrefs.background === 'dark' ? ' selected' : '') + '>深色</option></select></div>' +
+    '<div class="reader-main">' + toc + '<article class="reader-page" data-reader-bg="' + esc(readerPrefs.background) + '"><h3>' + esc(chapter.title) + '</h3><div class="reader-text" style="font-size:' + readerPrefs.fontSize + 'px;line-height:' + readerPrefs.lineHeight + '">' + esc(readerPages[readerPageIndex]) + '</div></article></div>' +
+    '<footer class="reader-footer"><button type="button" data-reader-prev>上一页</button><span>第 ' + (readerPageIndex + 1) + ' / ' + readerPages.length + ' 页 · 第 ' + (readerChapterIndex + 1) + ' / ' + chapters.length + ' 章</span><button type="button" data-reader-next>下一页</button></footer></div>';
+  $('#reader-content').innerHTML = content;
+}
+function moveReaderPage(direction) {
+  const record = state.records.find(item => item.id === readerRecordId);
+  if (!record) return;
+  const chapters = record.content?.chapters?.length ? record.content.chapters : [{ title: '正文', text: record.content?.textContent || '' }];
+  if (direction > 0 && readerPageIndex < readerPages.length - 1) readerPageIndex += 1;
+  else if (direction < 0 && readerPageIndex > 0) readerPageIndex -= 1;
+  else if (direction > 0 && readerChapterIndex < chapters.length - 1) { readerChapterIndex += 1; readerPageIndex = 0; }
+  else if (direction < 0 && readerChapterIndex > 0) { readerChapterIndex -= 1; readerPageIndex = Number.MAX_SAFE_INTEGER; }
+  else return;
+  renderReader();
+}
 let viewerItems = [];
 let viewerIndex = 0;
 let viewerScale = 1;
@@ -1732,9 +1796,8 @@ function openDetail(id) {
     ['作品 / IP', esc(c.series || '—')],
     ['状态', esc(STATUS.find(x => x[0] === c.status)?.[1] || '仅记录')],
     ['评分', c.rating ? '★'.repeat(c.rating) : '不评'],
-    ['版权', esc(RIGHTS.find(x => x[0] === c.rights)?.[1] || '未标注')],
     ['本地位置', esc(c.localPath || '—')],
-    ['原始数量', `图片 ${c.imageCount ?? '—'} · 视频 ${c.videoCount ?? '—'} ${esc(c.quantityNote || '')}`],
+    ['原始数量', `图片 ${c.imageCount ?? '—'} · 视频 ${c.videoCount ?? '—'}`],
     ['附件', `${assets.length} 个（图片 ${images.length} / 视频 ${assets.filter(a => a.mime.startsWith('video/')).length}）`],
     ...(videos.length ? [['视频信息', videos.map(a => `${esc(a.name)} · ${esc(formatSize(a.size))}${a.duration ? ` · ${esc(formatDuration(a.duration))}` : ''}${a.width ? ` · ${a.width}×${a.height}` : ''}`).join('<br>')]] : []),
     ['角色 / 出演者', esc((c.subjects || []).join('、') || '—')],
@@ -1750,6 +1813,7 @@ function openDetail(id) {
     <div class="detail-body">
       <div class="detail-actions">
         <button class="secondary-btn" data-detail-action="copy">复制信息</button>
+        ${(c.chapters || []).length || c.textContent ? '<button class="secondary-btn" data-detail-action="read">打开阅读器</button>' : ''}
         <button class="secondary-btn" data-detail-action="edit">编辑</button>
         <button class="secondary-btn" data-detail-action="export">导出本条</button>
         ${assets.length ? '<button class="secondary-btn" data-detail-action="download-all">下载全部附件</button>' : ''}
@@ -1763,9 +1827,7 @@ function openDetail(id) {
       </div>
       ${tags.length ? `<div class="detail-tags">${tags.map(t => `<span>${esc(t.name)}</span>`).join('')}</div>` : ''}
       ${record.note ? `<p class="detail-note">${esc(record.note)}</p>` : ''}
-      ${(c.chapters || []).length ? `<h3 class="detail-section-title">目录 · ${c.chapters.length} 章</h3>
-        <div class="chapter-view">${c.chapters.map((ch, index) => `<details><summary>${index + 1}. ${esc(ch.title)}<small>${ch.text.length} 字</small></summary><div class="text-content">${esc(ch.text)}</div></details>`).join('')}</div>`
-        : c.textContent ? `<div class="text-content">${esc(c.textContent)}</div>` : ''}
+      ${(c.chapters || []).length || c.textContent ? '<section class="detail-reader-preview"><b>' + ((c.chapters || []).length ? '文本目录 · ' + c.chapters.length + ' 章' : '文本正文') + '</b><p>' + esc((((c.chapters || [])[0]?.text || c.textContent || '').slice(0, 180))) + '…</p><button class="small-btn" data-detail-action="read">进入阅读器</button></section>' : ''}
       ${assets.length ? `<h3 class="detail-section-title">附件</h3>
         <div class="detail-assets">${assets.map(a => a.mime.startsWith('image/')
           ? `<div class="detail-asset"><button class="asset-open" data-view-asset="${esc(a.id)}"><img data-cover="${esc(a.id)}" alt=""></button></div>`
@@ -2721,6 +2783,7 @@ function bindEvents() {
     if (!record) return;
     const action = event.target.closest('[data-detail-action]')?.dataset.detailAction;
     if (action === 'copy') copyRecord(record);
+    if (action === 'read') openReader(record);
     if (action === 'edit') { $('#detail-dialog').close(); openEditor(record); }
     if (action === 'delete') { $('#detail-dialog').close(); softDelete([record.id]); }
     if (action === 'export') exportOneRecord(record);
@@ -2790,6 +2853,29 @@ function bindEvents() {
     const cover = event.target.closest('[data-open-viewer]');
     if (cover) showViewer(Number(cover.dataset.openViewer));
   });
+
+  // 阅读器：单独的阅读界面，避免把长正文塞在资料详情页。
+  $('#reader-content').addEventListener('click', event => {
+    if (event.target.closest('[data-reader-close]')) { $('#reader-dialog').close(); return; }
+    const chapter = event.target.closest('[data-reader-chapter]');
+    if (chapter) { readerChapterIndex = Number(chapter.dataset.readerChapter); readerPageIndex = 0; renderReader(); return; }
+    if (event.target.closest('[data-reader-prev]')) moveReaderPage(-1);
+    if (event.target.closest('[data-reader-next]')) moveReaderPage(1);
+    const font = event.target.closest('[data-reader-font]');
+    if (font) { readerPrefs.fontSize = Math.max(14, Math.min(28, readerPrefs.fontSize + Number(font.dataset.readerFont))); saveReaderPrefs(); renderReader(); }
+  });
+  $('#reader-content').addEventListener('input', event => {
+    if (event.target.matches('[data-reader-font-size]')) readerPrefs.fontSize = Number(event.target.value);
+    if (event.target.matches('[data-reader-line]')) readerPrefs.lineHeight = Number(event.target.value);
+    saveReaderPrefs();
+    const page = $('#reader-content .reader-page');
+    const text = $('#reader-content .reader-text');
+    if (text) { text.style.fontSize = readerPrefs.fontSize + 'px'; text.style.lineHeight = readerPrefs.lineHeight; }
+  });
+  $('#reader-content').addEventListener('change', event => {
+    if (event.target.matches('[data-reader-background]')) { readerPrefs.background = event.target.value; saveReaderPrefs(); renderReader(); }
+  });
+  $('#reader-dialog').addEventListener('click', event => { if (event.target === $('#reader-dialog')) $('#reader-dialog').close(); });
 
   // 查看器
   $('#viewer-close').onclick = () => $('#viewer-dialog').close();
