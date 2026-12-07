@@ -3,6 +3,6 @@
 仅用于体验与测试，不是正式版。不要把唯一资料存入此预览。
 数据库名、localStorage 键、阅读器偏好和 Service Worker 缓存均与 4.5.0 正式版及其它预览隔离。
 审查分支：audit/4.5.1-mobile-search-mixed-media
-审查代码提交：52bcbf130953ad6772e5c5a41d775527fb30de35
-自动测试：31/31 通过（GitHub Actions run 47746368675）。
-4.5.0 正式版目录、Release 与备份格式均未修改。
+审查代码 HEAD：594cdb9ea9aa8170b8657861f7596c25be5a9dff
+自动测试：33/33 通过（GitHub Actions run 47746863499）。
+4.5.0 正式版目录、Release 和备份格式未修改。

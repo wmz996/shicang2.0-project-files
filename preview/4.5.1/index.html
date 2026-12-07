@@ -39,18 +39,18 @@
         </label>
       </div>
 
-      <div id="quick-bar" class="quick-bar" aria-label="快捷入口"></div>
-
       <div class="type-row">
         <div class="type-tabs" id="type-tabs" role="tablist">
-          <button class="selected" data-type="all" role="tab">全部</button>
           <button data-type="image" role="tab">图片</button>
           <button data-type="video" role="tab">视频</button>
           <button data-type="web" role="tab">网址</button>
           <button data-type="text" role="tab">文本</button>
+          <button class="type-all selected" data-type="all" role="tab">全部</button>
         </div>
         <button class="ghost-btn filter-toggle" id="toggle-filters">筛选<span id="filter-count" class="count-dot" hidden></span></button>
       </div>
+
+      <div id="quick-bar" class="quick-bar" aria-label="快捷入口"></div>
 
       <div id="filter-panel" class="filter-panel hidden">
         <div class="active-filter-chips" id="active-filter-chips"></div>
@@ -137,6 +137,7 @@
         <p>资料保存在当前浏览器，不会自动上传。重要资料请定期导出。</p>
       </div>
       <div id="stats" class="stats-grid"></div>
+      <p class="hint storage-guidance">可用空间由浏览器、设备和站点存储策略决定，不是米仓固定的 10GB 上限。接近配额时请提前导出备份，并避免一次性导入过多大视频。</p>
 
       <section class="panel data-panel">
         <div class="panel-head">
@@ -430,6 +431,7 @@
           <label class="radio-line"><input type="radio" name="video-mode" value="frames"><span><b>只留几张截图</b><small>不存视频，按时间均匀抽图</small></span></label>
           <label class="field hidden" id="frame-count-field"><span>抽几张</span><input id="frame-count" type="number" min="1" max="24" value="3" inputmode="numeric"></label>
           <p class="hint" id="video-mode-hint">保存时会显示进度，可以中途取消。</p>
+          <p class="hint">目前不自动压缩整部视频：浏览器通常需要按实时播放速度重新编码，可能长时间占用手机。可保留原片、截取片段或只抽截图。</p>
         </div>
       </div>
 
