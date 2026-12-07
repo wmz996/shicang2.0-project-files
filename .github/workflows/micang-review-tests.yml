@@ -67,12 +67,12 @@ jobs:
           const missing = [];
           for (const file of files) {
             const source = fs.readFileSync(file, 'utf8');
-            for (const match of source.matchAll(/(?:from|import)\\s*['"](\\.\\/[^'"]+)['"]/g)) {
+            for (const match of source.matchAll(/(?:from|import)\s*['"](\.\/[^'"]+)['"]/g)) {
               const target = path.resolve(path.dirname(file), match[1]);
               if (!fs.existsSync(target)) missing.push(file + ' -> ' + match[1]);
             }
           }
-          if (missing.length) { console.error('Missing local imports:', missing.join('\\n')); process.exit(1); }
+          if (missing.length) { console.error('Missing local imports:', missing.join('\n')); process.exit(1); }
           console.log('All local static imports resolve.');
           NODE
 
