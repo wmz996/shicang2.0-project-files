@@ -147,7 +147,7 @@ test('旧字段名称与记录字段值可迁移为稳定的默认定义', () =>
     .map(({ id, name, type }) => ({ id, name, type }))
     .sort((a, b) => a.name.localeCompare(b.name));
   assert.deepEqual(pick(first), pick(second));
-  assert.deepEqual(pick(first).map(field => field.name), ['ISBN', '摄影师', '出版社']);
+  assert.deepEqual(pick(first).map(field => field.name).sort(), ['ISBN', '摄影师', '出版社'].sort());
   assert.ok(pick(first).every(field => field.type === 'text'));
 });
 
