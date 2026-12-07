@@ -1386,8 +1386,7 @@ function renderTemplateFields(record, mediaType = record?.type || 'image') {
   box.innerHTML = definitions.map(field => {
     const index = existingFields.findIndex((item, i) => !consumed.has(i) && (
       item.fieldId === field.id
-      || item.name === field.name
-      || (field.legacyNames || []).includes(item.name)
+      || (!item.fieldId && (item.name === field.name || (field.legacyNames || []).includes(item.name)))
     ));
     const old = index >= 0 ? existingFields[index] : null;
     if (index >= 0) consumed.add(index);
@@ -1405,11 +1404,11 @@ function renderTemplateFields(record, mediaType = record?.type || 'image') {
   }).join('') || '<p class="template-field-empty">当前媒体类型没有启用的自定义栏目。</p>';
   legacyBox.innerHTML = '';
   existingFields.forEach((field, index) => {
-    if (!consumed.has(index)) addCustomFieldRow(field.name, field.value, field.type);
+    if (!consumed.has(index)) addCustomFieldRow(field.name, field.value, field.type, field.fieldId || '');
   });
   syncCustomFieldsEmpty();
 }
-function addCustomFieldRow(name = '', value = '', type = 'text') {
+function addCustomFieldRow(name = '', value = '', type = 'text', fieldId = '') {
   const box = $('#custom-fields');
   if (!box) return;
   const row = document.createElement('div');
@@ -1418,6 +1417,7 @@ function addCustomFieldRow(name = '', value = '', type = 'text') {
   row.dataset.name = name;
   row.dataset.value = value;
   row.dataset.type = type;
+  if (fieldId) row.dataset.fieldId = fieldId;
   row.innerHTML = `<input class="cf-name" data-field-part="name" placeholder="字段名，例如 出版社" value="${esc(name)}" autocomplete="off" list="field-name-options">
     <input class="cf-value" data-field-part="value" placeholder="内容，例如 中华书局" value="${esc(value)}" autocomplete="off">
     <button type="button" class="cf-remove" data-remove-field aria-label="删除字段">×</button>`;
@@ -1443,8 +1443,9 @@ function readCustomFields() {
     .map(row => {
       const name = (row.querySelector('[data-field-part="name"]')?.value || '').trim();
       const definition = fieldDefinitionForName(name);
+      const fieldId = row.dataset.fieldId || (definition?.kind === 'custom' ? definition.id : '');
       return {
-        ...(definition?.kind === 'custom' ? { fieldId: definition.id } : {}),
+        ...(fieldId ? { fieldId } : {}),
         name,
         value: (row.querySelector('[data-field-part="value"]')?.value || '').trim(),
         type: row.dataset.type || definition?.type || 'text',
