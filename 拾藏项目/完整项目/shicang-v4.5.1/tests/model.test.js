@@ -4,6 +4,7 @@ import {
   normalizeRecord, newRecord, safeHttpUrl, normalizeTagList, resolveTextPayload,
   normalizeCategory, normalizeTag, formatSize, extOf, TYPES, STATUS,
   normalizeFields, normalizeFieldDefinitions, migrateLegacyFieldDefinitions, mergeFieldDefinitions,
+  selectFieldDefinitionsForRecords,
 } from '../src/model.js';
 
 test('newRecord 提供完整默认字段', () => {
@@ -200,4 +201,22 @@ test('模板合并保留本机定义、添加新栏目并报告 ID 或名称冲�
   assert.equal(merged.definitions.fields.find(field => field.id === 'field-author').name, '作者栏');
   assert.ok(merged.definitions.fields.some(field => field.id === 'field-source'));
   assert.equal(merged.definitions.fields.some(field => field.id === 'field-duplicate'), false);
+});
+
+
+test('所选记录导出只携带被引用的自定义栏目和全部系统栏目', () => {
+  const selected = selectFieldDefinitionsForRecords({
+    fields: [
+      { id: 'field-publisher', name: '出版社', type: 'text' },
+      { id: 'field-isbn', name: 'ISBN', type: 'text' },
+      { id: 'field-author', name: '作者备注', type: 'text' },
+    ],
+  }, [
+    { fields: [{ fieldId: 'field-publisher', name: '出版社', value: '示例出版社' }] },
+    { fields: [{ name: 'ISBN', value: '9780000000000' }] },
+  ]);
+  const customNames = selected.fields.filter(field => field.kind === 'custom').map(field => field.name).sort();
+  assert.deepEqual(customNames, ['ISBN', '出版社']);
+  assert.ok(selected.fields.some(field => field.id === 'builtin:author'));
+  assert.equal(selected.fields.some(field => field.id === 'field-author'), false);
 });
