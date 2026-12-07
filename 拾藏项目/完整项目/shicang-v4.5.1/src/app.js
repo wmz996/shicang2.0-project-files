@@ -570,21 +570,37 @@ function syncFilterInputs() {
   renderFilterGroups();
 }
 
+const BUILTIN_FILTER_FIELDS = ['标题', '媒体类型', '作者 / 创作者', '来源平台', '分类', '标签', '系列 / 作品', '状态', '发现日期'];
 function allFieldNames() {
-  const names = new Set(state.fieldNames.filter(Boolean));
+  const names = new Set([...BUILTIN_FILTER_FIELDS, ...state.fieldNames.filter(Boolean)]);
   for (const r of state.records.filter(isLive)) {
     for (const f of r.fields || []) if (f.name) names.add(f.name);
   }
   return [...names];
 }
-// 自定义字段筛选拆成「先选字段名，再选值」两步。
-// 原来把字段名和值拼成一条长列表，字段一多就要翻半天，组合数量还会爆炸。
-function fieldValuesOf(name) {
+function valuesForRecordField(record, name) {
+  const c = record.content || {};
+  if (name === '标题') return [record.title];
+  if (name === '媒体类型') return [TYPES[record.type]?.short || record.type];
+  if (name === '作者 / 创作者') return [record.author];
+  if (name === '来源平台') return [record.source];
+  if (name === '分类') return [categoryPath(catOf(record.categoryId))];
+  if (name === '标签') return (record.tagIds || []).map(id => tagOf(id)?.name || '');
+  if (name === '系列 / 作品') return [c.series];
+  if (name === '状态') return [STATUS.find(item => item[0] === c.status)?.[1] || ''];
+  if (name === '发现日期') return [c.foundAt];
+  return (record.fields || []).filter(field => field.name === name).map(field => field.value);
+}
+function fieldValuesOf(name, excludeGroupIndex = -1) {
+  const base = state.records.filter(isLive).filter(record => {
+    if (!matchesFilterSlots(record, excludeGroupIndex)) return false;
+    if (state.activeTags.size && ![...state.activeTags].every(id => record.tagIds.includes(id))) return false;
+    return true;
+  });
   const seen = new Set();
-  for (const r of state.records.filter(isLive)) {
-    for (const f of r.fields || []) {
-      if (f.name === name && f.value) seen.add(f.value);
-    }
+  for (const record of base) for (const value of valuesForRecordField(record, name)) {
+    const clean = String(value || '').trim();
+    if (clean && clean.length <= 120) seen.add(clean);
   }
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')).slice(0, 200);
 }
@@ -653,8 +669,8 @@ function parseFieldValue(raw) {
 function recordHasFieldValue(record, raw) {
   const parsed = parseFieldValue(raw);
   if (!parsed || !parsed.name) return true;
-  return (record.fields || []).some(f => f.name === parsed.name
-    && (parsed.value === '*' ? Boolean(f.value) : f.value === parsed.value));
+  const values = valuesForRecordField(record, parsed.name).map(value => String(value || '').trim()).filter(Boolean);
+  return parsed.value === '*' ? values.length > 0 : values.includes(String(parsed.value));
 }
 // 字段筛选值统一用 JSON 数组存：字段名里可能有分隔符，而 NUL 经过 innerHTML 会被浏览器改成 U+FFFD。
 function encodeFieldValue(name, value) { return JSON.stringify([name, String(value)]); }
@@ -664,10 +680,10 @@ function fieldValueLabel(raw) {
   return parsed.value === '*' ? `字段：${parsed.name}（有值即可）`
     : `字段：${parsed.name} = ${String(parsed.value).length > 12 ? `${String(parsed.value).slice(0, 12)}…` : parsed.value}`;
 }
-function matchesFilterSlots(record) {
+function matchesFilterSlots(record, excludeGroupIndex = -1) {
   let ok = true;
   state.filterGroups.forEach((dim, groupIndex) => {
-    if (!ok) return;
+    if (!ok || groupIndex === excludeGroupIndex) return;
     const index = slotIndexOf(groupIndex);
     if (dim === 'tag' && index === 0) return; // 第 1 个标签格由上方标签条统一管
     let value = slotValueAt(groupIndex);
@@ -734,7 +750,7 @@ function filterGroupControl(key, groupIndex) {
     let valuesHtml = '<option value="">先选左边的字段</option>';
     if (parsed.name) {
       const star = encodeFieldValue(parsed.name, '*');
-      const options = fieldValuesOf(parsed.name).map(v => [String(v), String(v).length > 24 ? `${String(v).slice(0, 24)}…` : String(v)]);
+      const options = fieldValuesOf(parsed.name, groupIndex).map(v => [String(v), String(v).length > 24 ? `${String(v).slice(0, 24)}…` : String(v)]);
       const encoded = v => encodeFieldValue(parsed.name, v);
       valuesHtml = `<option value="">所有值</option><option value="${esc(star)}" ${current === star ? 'selected' : ''}>有值即可</option>`
         + options.map(([v, text]) => `<option value="${esc(encoded(v))}" ${current === encoded(v) ? 'selected' : ''}>${esc(text)}</option>`).join('');
