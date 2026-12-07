@@ -269,6 +269,7 @@ function readmeText(manifest) {
 - records.json    收藏记录（仅第 1 卷）
 - categories.json 分类（仅第 1 卷）
 - tags.json       标签（仅第 1 卷）
+- field-definitions.json 栏目模板（仅第 1 卷）
 - assets.json     本卷附件元数据
 - checksums.json  附件 SHA-256
 - assets/         原始附件
