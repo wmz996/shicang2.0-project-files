@@ -5,7 +5,7 @@ import {
 } from './db.js';
 import {
   APP_VERSION, FORMAT_VERSION, TYPES, STATUS, RIGHTS, SORTS, uid, now, today, newRecord,
-  normalizeRecord, normalizeCategory, normalizeTag, normalizeAsset, normalizeTagList,
+  normalizeRecord, normalizeCategory, normalizeTag, normalizeAsset, normalizeTagList, resolveTextPayload,
   formatSize, dateLabel, timeLabel, safeHttpUrl, extOf, cleanText,
 } from './model.js';
 import {
@@ -43,7 +43,7 @@ const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'rights', 'sort', '
 export const FILTER_DIMENSIONS = {
   type: { label: '类型' }, category: { label: '分类' }, status: { label: '状态' },
   rights: { label: '版权' }, sort: { label: '排序' }, tag: { label: '标签' },
-  rating: { label: '评分' }, field: { label: '自定义字段' },
+  rating: { label: '评分' }, field: { label: '自定义' },
 };
 // 编辑页可以被隐藏的块；自定义字段和保存按钮永远在，这是「留个口子」。
 const EDITOR_BLOCKS = [
@@ -1087,7 +1087,7 @@ async function downloadAppPackage() {
   const files = [
     'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
     'src/app.js', 'src/db.js', 'src/model.js', 'src/backup.js', 'src/zip.js', 'src/docs.js',
-    'src/platform.js', 'src/media.js', 'src/importer.js', 'sw.js',
+    'src/platform.js', 'src/media.js', 'src/importer.js', 'src/merge.js', 'src/safety.js', 'sw.js',
     'README.md', 'CHANGELOG.md', 'STATUS.md',
     'docs/ARCHITECTURE.md', 'docs/DATA_SCHEMA.md', 'docs/BACKUP_FORMAT.md', 'docs/DEVELOPMENT.md',
     'docs/TESTING.md', 'docs/AI_HANDOFF.md', 'docs/EXTENDING.md', 'docs/USER_GUIDE.md',
@@ -1209,16 +1209,18 @@ function updateVideoModeFields() {
 /* ---------- 编辑器 ---------- */
 function updateTypeFields() {
   const type = $('input[name="type"]:checked').value;
-  $('#files-field').classList.toggle('hidden', type === 'web' || type === 'text');
-  $('#text-field').classList.toggle('hidden', type !== 'text');
-  $('#links-field').classList.toggle('hidden', type === 'text');
-  $('#files-label').textContent = type === 'video' ? '视频文件（可选）' : '图片 / 视频附件（可选）';
+  // 主类型只决定列表中的主标签，不决定记录能否同时包含其它内容。
+  // 三类内容入口始终可见，避免切换类型后无法补充/编辑已有内容。
+  $('#files-field').classList.remove('hidden');
+  $('#text-field').classList.remove('hidden');
+  $('#links-field').classList.remove('hidden');
+  $('#files-label').textContent = type === 'video' ? '附件（视频为主，也可混合图片）' : '附件（图片 / 视频，可混合）';
   $('#attachments').accept = type === 'video' ? 'video/*,image/*' : 'image/*,video/*';
   const modeBlock = $('#video-mode');
   if (modeBlock) modeBlock.hidden = !(type === 'video' || state.pendingFiles.some(f => (f.type || '').startsWith('video/')));
   const tools = $('#video-tools');
   if (tools) {
-    tools.hidden = type !== 'video' && !state.pendingFiles.some(f => f.type.startsWith('video/'));
+    tools.hidden = videoSourcesForEditor().length === 0;
   }
   const btn = $('#video-poster');
   if (btn) {
@@ -1504,7 +1506,7 @@ async function saveEditor(event) {
     videoCount: $('#video-count').value === '' ? null : Number($('#video-count').value),
     quantityNote: $('#quantity-note').value.trim(),
     subjects: $('#subjects').value.split(/[,，]/).map(x => x.trim()).filter(Boolean),
-    textContent: $('#text-content').value,
+    ...resolveTextPayload($('#text-content').value, state.chapters, state.chapterPick),
     previewClip: (() => {
       const start = Number($('#clip-start').value);
       const end = Number($('#clip-end').value);
@@ -1624,19 +1626,6 @@ async function saveEditor(event) {
       state.fieldNames.push(...newNames);
       await setMeta('fieldNames', state.fieldNames);
       renderFieldNames();
-    }
-    if (type === 'text') {
-      if (state.chapters.length) {
-        const picked = state.chapters.filter((_, index) => state.chapterPick.has(index));
-        record.content.chapters = picked;
-        record.content.textContent = (picked.length ? picked : state.chapters)
-          .map(ch => `【${ch.title}】\n${ch.text}`).join('\n\n');
-      } else {
-        record.content.chapters = [];
-        record.content.textContent = $('#text-content').value;
-      }
-    } else {
-      record.content.chapters = [];
     }
     await put('records', normalizeRecord(record));
   } catch (error) {
