@@ -1,0 +1,49 @@
+name: Micang 4.5.1 review tests
+
+on:
+  push:
+    branches:
+      - audit/4.5.1-mobile-search-mixed-media
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out review branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run automated tests and save log
+        id: tests
+        shell: bash
+        run: |
+          set +e
+          cd "拾藏项目/完整项目/shicang-v4.5.1"
+          mkdir -p docs/test-logs
+          npm test 2>&1 | tee docs/test-logs/npm-test.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Commit test log to the same review branch
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "拾藏项目/完整项目/shicang-v4.5.1/docs/test-logs/npm-test.log"
+          if ! git diff --cached --quiet; then
+            git commit -m "test: record 4.5.1 automated test log [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
