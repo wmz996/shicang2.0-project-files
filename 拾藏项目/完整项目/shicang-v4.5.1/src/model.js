@@ -328,6 +328,45 @@ export function migrateLegacyFieldDefinitions({ definitions = null, fieldNames =
   return normalizeFieldDefinitions(fields);
 }
 
+/** 合并从其他设备导入的模板；本机定义优先，名称冲突不自动合并。 */
+export function mergeFieldDefinitions(localRaw, incomingRaw) {
+  if (!incomingRaw) {
+    return {
+      definitions: localRaw ? normalizeFieldDefinitions(localRaw) : null,
+      added: 0,
+      conflicts: 0,
+    };
+  }
+  const incoming = normalizeFieldDefinitions(incomingRaw);
+  if (!localRaw) return { definitions: incoming, added: incoming.fields.length, conflicts: 0 };
+  const local = normalizeFieldDefinitions(localRaw);
+  const byId = new Map(local.fields.map(field => [field.id, field]));
+  const names = new Set(local.fields.flatMap(field => [field.name, ...(field.legacyNames || [])])
+    .map(name => name.normalize('NFKC').toLocaleLowerCase()));
+  let added = 0, conflicts = 0;
+  for (const field of incoming.fields) {
+    const sameId = byId.get(field.id);
+    if (sameId) {
+      if (JSON.stringify(sameId) !== JSON.stringify(field)) conflicts += 1;
+      continue;
+    }
+    const fieldNames = [field.name, ...(field.legacyNames || [])]
+      .map(name => name.normalize('NFKC').toLocaleLowerCase());
+    if (fieldNames.some(name => names.has(name))) {
+      conflicts += 1;
+      continue;
+    }
+    byId.set(field.id, field);
+    for (const name of fieldNames) names.add(name);
+    added += 1;
+  }
+  return {
+    definitions: normalizeFieldDefinitions([...byId.values()]),
+    added,
+    conflicts,
+  };
+}
+
 /** 自定义字段（KeePass 风格的具名值）。永远保留，不随界面模板变化。 */
 export function normalizeFields(list) {
   if (!Array.isArray(list)) return [];
