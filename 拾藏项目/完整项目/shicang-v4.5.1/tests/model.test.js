@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   normalizeRecord, newRecord, safeHttpUrl, normalizeTagList, resolveTextPayload,
   normalizeCategory, normalizeTag, formatSize, extOf, TYPES, STATUS,
+  normalizeFields, normalizeFieldDefinitions, migrateLegacyFieldDefinitions,
 } from '../src/model.js';
 
 test('newRecord 提供完整默认字段', () => {
@@ -102,4 +103,84 @@ test('没有章节时保留手工输入的纯文本正文', () => {
   assert.deepEqual(resolveTextPayload('一段纯文本', [], new Set()), {
     chapters: [], textContent: '一段纯文本',
   });
+});
+
+
+test('字段模板规范化补齐受保护的系统字段并校验类型与媒体范围', () => {
+  const definitions = normalizeFieldDefinitions({
+    schemaVersion: 1,
+    fields: [{
+      id: 'custom:rating-note',
+      name: '整理备注',
+      type: 'unknown',
+      appliesTo: ['image', 'invalid', 'video'],
+      visible: false,
+      filterable: true,
+      shortcutEligible: false,
+      options: ['无效选项'],
+    }],
+  });
+  const author = definitions.fields.find(field => field.id === 'builtin:author');
+  const custom = definitions.fields.find(field => field.id === 'custom:rating-note');
+  assert.equal(author.kind, 'builtin');
+  assert.equal(author.protected, true);
+  assert.equal(custom.type, 'text');
+  assert.deepEqual(custom.appliesTo, ['image', 'video']);
+  assert.equal(custom.visible, false);
+  assert.equal(custom.filterable, true);
+  assert.equal(custom.shortcutEligible, false);
+  assert.deepEqual(custom.options, []);
+});
+
+test('旧字段名称与记录字段值可迁移为稳定的默认定义', () => {
+  const input = {
+    fieldNames: ['出版社', 'ISBN'],
+    records: [
+      { fields: [{ name: '出版社', value: '示例出版社' }, { name: '摄影师', value: '甲' }] },
+      { fields: [{ name: 'ISBN', value: '9780000000000' }] },
+    ],
+  };
+  const first = migrateLegacyFieldDefinitions(input);
+  const second = migrateLegacyFieldDefinitions(input);
+  const pick = result => result.fields
+    .filter(field => field.kind === 'custom')
+    .map(({ id, name, type }) => ({ id, name, type }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(pick(first), pick(second));
+  assert.deepEqual(pick(first).map(field => field.name), ['ISBN', '摄影师', '出版社']);
+  assert.ok(pick(first).every(field => field.type === 'text'));
+});
+
+test('字段模板迁移会保留已有定义、别名与停用状态', () => {
+  const result = migrateLegacyFieldDefinitions({
+    definitions: {
+      fields: [{
+        id: 'field-author',
+        name: '创作者',
+        legacyNames: ['作者'],
+        type: 'text',
+        archived: true,
+        visible: false,
+      }],
+    },
+    fieldNames: ['作者', '出版社'],
+    records: [{ fields: [{ name: '作者', value: '甲' }] }],
+  });
+  const author = result.fields.find(field => field.id === 'field-author');
+  assert.equal(author.name, '创作者');
+  assert.deepEqual(author.legacyNames, ['作者']);
+  assert.equal(author.archived, true);
+  assert.equal(author.visible, false);
+  assert.equal(result.fields.filter(field => field.kind === 'custom' && field.name === '作者').length, 0);
+  assert.ok(result.fields.some(field => field.kind === 'custom' && field.name === '出版社'));
+});
+
+test('记录字段规范化保留稳定字段 ID 并兼容旧字段', () => {
+  assert.deepEqual(normalizeFields([
+    { fieldId: 'field-1', name: '作者', value: '甲', type: 'text' },
+    { name: '旧字段', value: '旧值', type: 'text' },
+  ]), [
+    { fieldId: 'field-1', name: '作者', value: '甲', type: 'text' },
+    { name: '旧字段', value: '旧值', type: 'text' },
+  ]);
 });
