@@ -97,3 +97,39 @@
 - 本轮未进行浏览器 DOM 手工验收或 Android 真机验收。
 - 仍待：栏目模板真实 DOM 交互、完整 ZIP/分卷/所选记录/JSON 的字段定义往返、合并与整库恢复冲突/回滚、4.5.0 真实备份独立 origin 恢复、Android 系统分享至网盘 App。
 - 本轮只修复审查工作流的并发写日志问题，不代表上述产品验收已完成。
+
+## 2026-12-07｜字段模板备份归档层专项测试
+
+### 修改前基线
+- 仓库：wmz996/shicang2.0-project-files
+- 分支：audit/4.5.1-mobile-search-mixed-media
+- 修改前 HEAD：beb2156d89b82c9dec74692e1924315da2c566d5
+- 4.5.0：24/24；4.5.1：40/40。
+- 已知缺口：此前字段模板只有模型层测试，ZIP 归档读取/兼容缺少直接专项覆盖；数据库写入/回滚、真实 DOM 与 Android 真机仍待验收。
+
+### 目标与复用
+- 不重写导入导出链路，复用现有 src/backup.js、src/zip.js、src/model.js。
+- 将完整备份、所选记录包与 JSON 导出的字段定义选择收敛到 fieldDefinitionsForBackup()，确保三种导出入口使用同一规则。
+- 将 ZIP 单卷解析函数 parseOneZip 明确导出为 parseBackupPart()，生产导入流程继续调用同一实现，测试不另造解析逻辑。
+
+### 文件改动与风险
+- src/backup.js：
+  - 新增 fieldDefinitionsForBackup(definitions, records?)，完整备份使用全部规范化定义；所选记录包只保留被引用的自定义栏目和全部系统栏目；JSON 导出复用完整定义规则。
+  - 将内部 ZIP 解析函数导出为 parseBackupPart，并让正式 prepareImport 流程继续调用它。
+- tests/backup-fields.test.js：新增 6 项测试，覆盖完整/所选导出定义选择、新版 ZIP 第一卷读取、旧包无模板兼容、第二卷边界、损坏模板 JSON 拒绝。
+- 未改数据库 v3、备份格式 v4、IndexedDB stores、旧版迁移逻辑、4.5.0 或正式发布资产。
+- 风险：增加 backup.js 内部模块的可测试导出符号；没有改变备份文件结构或运行时导入语义。当前测试验证归档层，不等于数据库写入/回滚端到端验收。
+
+### 自动测试
+- 修改前：4.5.1 40/40；4.5.0 24/24。
+- 最新 CI run 47804042854：completed / success。
+- 4.5.1：46/46，失败 0、跳过 0；4.5.0 基线仍为 24/24。
+- JS 语法、本地静态模块引用检查、审查 ZIP 构建与上传均通过。
+- 代码提交：7ac1aaf99f3a49157890a30e00ebcef9e39f4845。
+- Actions 日志提交 / 修改后 HEAD：beb2156d89b82c9dec74692e1924315da2c566d5。
+- Artifact：16053550081，241,938 bytes，2026-12-21 到期；不是正式 Release。
+
+### 手工验收与剩余问题
+- 本轮未运行浏览器 DOM、Android 真机或真实 IndexedDB 写入/回滚测试。
+- 下一步应构造真实备份数据，覆盖完整 ZIP、分卷、所选记录 ZIP、JSON 的导出→解析→导入；验证模板冲突提示、本机定义保留、旧备份不覆盖本机模板、整库恢复失败回滚。
+- 随后补栏目模板 DOM 自动化、Android 系统分享/网盘验收和 4.5.0 真实备份独立 origin 恢复。
