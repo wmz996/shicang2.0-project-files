@@ -6,232 +6,232 @@ TAP version 13
 # Subtest: 完整备份字段定义序列化保留系统栏目与全部自定义栏目
 ok 1 - 完整备份字段定义序列化保留系统栏目与全部自定义栏目
   ---
-  duration_ms: 2.149676
+  duration_ms: 3.336976
   ...
 # Subtest: 所选记录备份只携带引用到的自定义栏目并保留系统栏目
 ok 2 - 所选记录备份只携带引用到的自定义栏目并保留系统栏目
   ---
-  duration_ms: 1.331754
+  duration_ms: 0.558992
   ...
 # Subtest: 新版 ZIP 第一卷可读取字段模板定义
 ok 3 - 新版 ZIP 第一卷可读取字段模板定义
   ---
-  duration_ms: 6.217292
+  duration_ms: 8.894669
   ...
 # Subtest: 旧版 ZIP 缺少字段模板文件时保持兼容并返回 null
 ok 4 - 旧版 ZIP 缺少字段模板文件时保持兼容并返回 null
   ---
-  duration_ms: 1.664198
+  duration_ms: 4.208049
   ...
 # Subtest: 分卷第二卷不伪造记录或字段模板定义
 ok 5 - 分卷第二卷不伪造记录或字段模板定义
   ---
-  duration_ms: 0.776481
+  duration_ms: 2.102838
   ...
 # Subtest: 字段模板 JSON 损坏时拒绝读取，不静默丢弃
 ok 6 - 字段模板 JSON 损坏时拒绝读取，不静默丢弃
   ---
-  duration_ms: 1.145479
+  duration_ms: 2.434728
   ...
 # Subtest: 显式章节标题可拆分
 ok 7 - 显式章节标题可拆分
   ---
-  duration_ms: 1.457324
+  duration_ms: 2.201847
   ...
 # Subtest: 普通编号清单不会被误识别为章节
 ok 8 - 普通编号清单不会被误识别为章节
   ---
-  duration_ms: 0.791861
+  duration_ms: 1.072335
   ...
 # Subtest: 连续数字章节且正文足够长时可识别
 ok 9 - 连续数字章节且正文足够长时可识别
   ---
-  duration_ms: 0.247823
+  duration_ms: 0.400753
   ...
 # Subtest: 没有章节结构的文章保持整篇文本
 ok 10 - 没有章节结构的文章保持整篇文本
   ---
-  duration_ms: 0.118367
+  duration_ms: 0.199681
   ...
 # Subtest: EPUB2 封面元数据可提取为独立图片附件
 ok 11 - EPUB2 封面元数据可提取为独立图片附件
   ---
-  duration_ms: 4.193398
+  duration_ms: 7.601101
   ...
 # Subtest: EPUB3 cover-image 属性也可提取封面
 ok 12 - EPUB3 cover-image 属性也可提取封面
   ---
-  duration_ms: 4.33861
+  duration_ms: 7.632092
   ...
 # Subtest: normalizeMode 兼容 4.4 的 restore 名字
 ok 13 - normalizeMode 兼容 4.4 的 restore 名字
   ---
-  duration_ms: 1.125061
+  duration_ms: 2.01807
   ...
 # Subtest: 合并模式：一模一样的记录跳过，同 ID 不同内容另存
 ok 14 - 合并模式：一模一样的记录跳过，同 ID 不同内容另存
   ---
-  duration_ms: 3.203198
+  duration_ms: 7.971388
   ...
 # Subtest: 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
 ok 15 - 覆盖模式：同 ID 记录被替换，本地独有记录不受影响
   ---
-  duration_ms: 0.567122
+  duration_ms: 0.923441
   ...
 # Subtest: 附件哈希相同但本地二进制丢了：这次要把文件写回去
 ok 16 - 附件哈希相同但本地二进制丢了：这次要把文件写回去
   ---
-  duration_ms: 0.273272
+  duration_ms: 0.419602
   ...
 # Subtest: 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
 ok 17 - 合并模式里同 ID 但哈希不同的附件会另存，二进制跟着改名
   ---
-  duration_ms: 0.229717
+  duration_ms: 0.336717
   ...
 # Subtest: 分类父级丢失时降为一级，记录里的无效引用被清掉
 ok 18 - 分类父级丢失时降为一级，记录里的无效引用被清掉
   ---
-  duration_ms: 0.418636
+  duration_ms: 1.933623
   ...
 # Subtest: pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
 ok 19 - pickBlobs 只取真正要写的二进制，缩略图键加 thumb 前缀
   ---
-  duration_ms: 0.655918
+  duration_ms: 0.943281
   ...
 # Subtest: 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
 ok 20 - 整库恢复：内容一模一样的记录也要写回去（因为库已经清空）
   ---
-  duration_ms: 0.32497
+  duration_ms: 0.369466
   ...
 # Subtest: 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
 ok 21 - 覆盖模式仍然跳过完全相同的记录，也不重复搬二进制
   ---
-  duration_ms: 1.44489
+  duration_ms: 0.380243
   ...
 # Subtest: newRecord 提供完整默认字段
 ok 22 - newRecord 提供完整默认字段
   ---
-  duration_ms: 2.251862
+  duration_ms: 3.411299
   ...
 # Subtest: normalizeRecord 修正非法类型并补齐字段
 ok 23 - normalizeRecord 修正非法类型并补齐字段
   ---
-  duration_ms: 0.386642
+  duration_ms: 0.539493
   ...
 # Subtest: normalizeRecord 过滤重复与非法 ID，保留封面
 ok 24 - normalizeRecord 过滤重复与非法 ID，保留封面
   ---
-  duration_ms: 0.231758
+  duration_ms: 0.380012
   ...
 # Subtest: safeHttpUrl 只允许 http/https
 ok 25 - safeHttpUrl 只允许 http/https
   ---
-  duration_ms: 0.08789
+  duration_ms: 0.151628
   ...
 # Subtest: normalizeTagList 去重、去 \# 与空白
 ok 26 - normalizeTagList 去重、去 \# 与空白
   ---
-  duration_ms: 0.195743
+  duration_ms: 0.303797
   ...
 # Subtest: 分类与标签默认值
 ok 27 - 分类与标签默认值
   ---
-  duration_ms: 0.216868
+  duration_ms: 0.308685
   ...
 # Subtest: formatSize 与扩展名
 ok 28 - formatSize 与扩展名
   ---
-  duration_ms: 0.274535
+  duration_ms: 0.420924
   ...
 # Subtest: 媒体类型集合稳定
 ok 29 - 媒体类型集合稳定
   ---
-  duration_ms: 0.083709
+  duration_ms: 0.183436
   ...
 # Subtest: 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
 ok 30 - 混合内容记录切换主类型时保留图片/视频附件、网址、正文与章节
   ---
-  duration_ms: 1.164083
+  duration_ms: 0.818193
   ...
 # Subtest: 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
 ok 31 - 章节筛选后保存只保留所选章节，主类型切换不影响章节结构
   ---
-  duration_ms: 0.189315
+  duration_ms: 0.271999
   ...
 # Subtest: 没有章节时保留手工输入的纯文本正文
 ok 32 - 没有章节时保留手工输入的纯文本正文
   ---
-  duration_ms: 0.141889
+  duration_ms: 0.191498
   ...
 # Subtest: 字段模板规范化补齐受保护的系统字段并校验类型与媒体范围
 ok 33 - 字段模板规范化补齐受保护的系统字段并校验类型与媒体范围
   ---
-  duration_ms: 0.339809
+  duration_ms: 0.505742
   ...
 # Subtest: 旧字段名称与记录字段值可迁移为稳定的默认定义
 ok 34 - 旧字段名称与记录字段值可迁移为稳定的默认定义
   ---
-  duration_ms: 5.618075
+  duration_ms: 8.520245
   ...
 # Subtest: 字段模板迁移会保留已有定义、别名与停用状态
 ok 35 - 字段模板迁移会保留已有定义、别名与停用状态
   ---
-  duration_ms: 0.355314
+  duration_ms: 0.522928
   ...
 # Subtest: 记录字段规范化保留稳定字段 ID 并兼容旧字段
 ok 36 - 记录字段规范化保留稳定字段 ID 并兼容旧字段
   ---
-  duration_ms: 0.206072
+  duration_ms: 0.307784
   ...
 # Subtest: 模板合并保留本机定义、添加新栏目并报告 ID 或名称冲突
 ok 37 - 模板合并保留本机定义、添加新栏目并报告 ID 或名称冲突
   ---
-  duration_ms: 0.656601
+  duration_ms: 0.916401
   ...
 # Subtest: 所选记录导出只携带被引用的自定义栏目和全部系统栏目
 ok 38 - 所选记录导出只携带被引用的自定义栏目和全部系统栏目
   ---
-  duration_ms: 0.261161
+  duration_ms: 0.515958
   ...
 # Subtest: 合并模板时可把新设备尚未自定义的系统字段偏好带过来
 ok 39 - 合并模板时可把新设备尚未自定义的系统字段偏好带过来
   ---
-  duration_ms: 0.412449
+  duration_ms: 0.597149
   ...
 # Subtest: ZIP 往返：UTF-8 文件名与二进制内容
 ok 40 - ZIP 往返：UTF-8 文件名与二进制内容
   ---
-  duration_ms: 7.160828
+  duration_ms: 4.231184
   ...
 # Subtest: ZIP 拒绝路径穿越
 ok 41 - ZIP 拒绝路径穿越
   ---
-  duration_ms: 4.683712
+  duration_ms: 0.845294
   ...
 # Subtest: sha256 与 Node crypto 一致（多块输入）
 ok 42 - sha256 与 Node crypto 一致（多块输入）
   ---
-  duration_ms: 39.155951
+  duration_ms: 59.218043
   ...
 # Subtest: 增量 SHA-256 分块与一次更新结果相同
 ok 43 - 增量 SHA-256 分块与一次更新结果相同
   ---
-  duration_ms: 1.490598
+  duration_ms: 2.539286
   ...
 # Subtest: 空文件 SHA-256
 ok 44 - 空文件 SHA-256
   ---
-  duration_ms: 0.236753
+  duration_ms: 0.363547
   ...
 # Subtest: 读取 ZIP 会核对 CRC：内容被改动就报错
 ok 45 - 读取 ZIP 会核对 CRC：内容被改动就报错
   ---
-  duration_ms: 0.579782
+  duration_ms: 1.043923
   ...
 # Subtest: 读取 ZIP 默认校验 CRC，正常文件照常通过
 ok 46 - 读取 ZIP 默认校验 CRC，正常文件照常通过
   ---
-  duration_ms: 0.545187
+  duration_ms: 0.809009
   ...
 1..46
 # tests 46
@@ -241,4 +241,4 @@ ok 46 - 读取 ZIP 默认校验 CRC，正常文件照常通过
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 191.931565
+# duration_ms 259.687837
