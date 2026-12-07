@@ -105,15 +105,29 @@
 
 ## 8. 未验证项及对应验证环境、设备和浏览器
 
-- 当前开发执行环境：GitHub Connector 可读取/写入仓库；本地容器无法解析 github.com，未能 clone，因此未执行 Node 自动测试。
-- 待执行自动测试环境：Node.js 18+，在 4.5.1 目录运行 `npm test`。
-- 待执行桌面环境：Chromium / Edge 最新稳定版，至少 1280px 宽视口。
-- 待执行手机环境：Android 真机，优先用户实际使用的 iQOO / OriginOS，分别用 Edge、Chrome、Cromite 测试；系统分享需实际选择网盘 App。
-- iOS Safari、真实低配额、4GB 以上 ZIP 不在本轮承诺验证范围，除非另行安排。
+已验证：
+- GitHub Actions / Ubuntu 26.04.1 / Node.js 20.20.2。
+- 4.5.0 原版基线：24/24 通过；4.5.1 审查版：27/27 通过；失败 0、跳过 0。
+- 所有 `src/*.js` 与 `tests/*.js` 均通过 `node --check`。
+- 静态 ES 模块本地导入路径检查通过。
+- 对照测试运行：GitHub Actions run `47728039100`；包含语法/导入检查及日志提交的运行：`47728207842`。
+- 测试日志：`docs/test-logs/baseline-4.5.0.log`、`docs/test-logs/npm-test.log`、`docs/test-logs/syntax-check.log`。
+
+尚未验证：
+- 桌面浏览器实际页面：待 Chromium / Edge 最新稳定版，至少 1280px 宽视口手工验收。
+- Android 真机布局与交互：待 iQOO / OriginOS 真机，使用 Edge、Chrome、Cromite 验收 360px / 390px 宽度。
+- Android 系统分享面板及分享到网盘 App：尚未真机验证；导出链路保持原样，不代表已完成实机验收。
+- 真实低配额下的 QuotaExceededError、4GB 以上 ZIP、iOS Safari IndexedDB 配额与后台驱逐行为未测试，不在本轮承诺范围。
+
+审查包：
+- GitHub Actions run：`47728251293`。
+- Artifact：`micang-4.5.1-review-build`，ID `16020348281`，有效期至 2026-12-21。
+- 这是临时审查构建，不是正式 Release，也未部署线上。
 
 ## 9. 最新提交 SHA 与可复现的测试命令
 
-- 本次对照测试日志提交 SHA：`161c3f6ee1093d7c9010ece67893ede88f1e6628`（后续文档提交会继续更新分支 HEAD）。
-- 自动测试：`cd 拾藏项目/完整项目/shicang-v4.5.1 && npm test`
+- 最新测试日志提交 SHA：`4ab62a29814bb388a6a2d0d9aa0ceb3be9305871`；此 SHA 包含两套测试日志与语法检查日志。
+- 自动测试：`cd 拾藏项目/完整项目/shicang-v4.5.1 && npm test`（Node.js 18+）；CI 使用 Node.js 20.20.2。
+- 语法检查：`for f in src/*.js tests/*.js; do node --check "$f"; done`。
 - 本地运行：`cd 拾藏项目/完整项目/shicang-v4.5.1 && python3 -m http.server 8000`，浏览器打开 `http://localhost:8000/`。
-- 结果日志：须把实际命令输出保存到本目录 `docs/test-logs/` 或更新本文件；未执行前不得填写通过。
+- 结果日志已提交至本目录 `docs/test-logs/`；临时 ZIP 审查包从上述 Actions run 的 Artifacts 下载。
