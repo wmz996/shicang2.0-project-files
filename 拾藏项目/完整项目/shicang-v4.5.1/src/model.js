@@ -206,6 +206,128 @@ export function cleanGroupPath(value) {
 }
 export const groupDepth = group => String(group || '未分组').split(' / ').length;
 
+export const FIELD_TYPES = ['text', 'number', 'date', 'url', 'select'];
+const FIELD_MEDIA_TYPES = Object.keys(TYPES);
+
+export const BUILTIN_FIELD_DEFINITIONS = [
+  { id: 'builtin:title', name: '标题', type: 'text', storageKey: 'title' },
+  { id: 'builtin:type', name: '媒体类型', type: 'select', storageKey: 'type' },
+  { id: 'builtin:author', name: '作者 / 创作者', type: 'text', storageKey: 'author' },
+  { id: 'builtin:source', name: '来源平台', type: 'text', storageKey: 'source' },
+  { id: 'builtin:category', name: '分类', type: 'select', storageKey: 'categoryId' },
+  { id: 'builtin:tags', name: '标签', type: 'select', storageKey: 'tagIds' },
+  { id: 'builtin:series', name: '系列 / 作品', type: 'text', storageKey: 'content.series' },
+  { id: 'builtin:status', name: '状态', type: 'select', storageKey: 'content.status' },
+  { id: 'builtin:foundAt', name: '发现日期', type: 'date', storageKey: 'content.foundAt' },
+].map(field => ({
+  ...field,
+  kind: 'builtin',
+  appliesTo: [...FIELD_MEDIA_TYPES],
+  visible: true,
+  filterable: true,
+  shortcutEligible: true,
+  archived: false,
+  required: false,
+  order: BUILTIN_FIELD_DEFINITIONS_ORDER(field.id),
+  placeholder: '',
+  options: [],
+  legacyNames: [],
+  protected: true,
+}));
+
+function BUILTIN_FIELD_DEFINITIONS_ORDER(id) {
+  return ['builtin:title', 'builtin:type', 'builtin:author', 'builtin:source',
+    'builtin:category', 'builtin:tags', 'builtin:series', 'builtin:status',
+    'builtin:foundAt'].indexOf(id) * 10;
+}
+
+function stableLegacyFieldId(name) {
+  const value = cleanText(name, 60).normalize('NFKC').toLocaleLowerCase();
+  let hash = 14695981039346656037n;
+  const mask = (1n << 64n) - 1n;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= BigInt(value.charCodeAt(i));
+    hash = (hash * 1099511628211n) & mask;
+  }
+  return `legacy-${hash.toString(16).padStart(16, '0')}`;
+}
+
+export function normalizeFieldDefinition(raw = {}) {
+  const builtin = BUILTIN_FIELD_DEFINITIONS.find(item => item.id === raw?.id);
+  const name = cleanText(raw?.name, 60) || builtin?.name || '';
+  if (!name) return null;
+  const type = builtin?.type || (FIELD_TYPES.includes(raw?.type) ? raw.type : 'text');
+  const appliesTo = Array.isArray(raw?.appliesTo)
+    ? [...new Set(raw.appliesTo.filter(value => FIELD_MEDIA_TYPES.includes(value)))]
+    : [...FIELD_MEDIA_TYPES];
+  const options = type === 'select'
+    ? [...new Set((Array.isArray(raw?.options) ? raw.options : [])
+      .map(value => cleanText(value, 80)).filter(Boolean))].slice(0, 100)
+    : [];
+  return {
+    id: builtin?.id || (String(raw?.id || '').startsWith('builtin:') ? uid() : cleanText(raw?.id, 100) || uid()),
+    kind: builtin ? 'builtin' : 'custom',
+    name,
+    type,
+    storageKey: builtin?.storageKey || '',
+    appliesTo: appliesTo.length ? appliesTo : [...FIELD_MEDIA_TYPES],
+    visible: raw?.visible !== false,
+    filterable: raw?.filterable !== false,
+    shortcutEligible: raw?.shortcutEligible !== false,
+    archived: Boolean(raw?.archived),
+    required: Boolean(raw?.required) && !builtin,
+    order: Number.isFinite(Number(raw?.order)) ? Number(raw.order) : 100,
+    placeholder: cleanText(raw?.placeholder, 120),
+    options,
+    legacyNames: [...new Set((Array.isArray(raw?.legacyNames) ? raw.legacyNames : [])
+      .map(value => cleanText(value, 60)).filter(value => value && value !== name))].slice(0, 30),
+    protected: Boolean(builtin),
+  };
+}
+
+export function normalizeFieldDefinitions(raw = {}) {
+  const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.fields) ? raw.fields : []);
+  const byId = new Map(BUILTIN_FIELD_DEFINITIONS.map(field => [field.id, normalizeFieldDefinition(field)]));
+  for (const item of list) {
+    const normalized = normalizeFieldDefinition(item);
+    if (normalized) byId.set(normalized.id, normalized);
+  }
+  return {
+    schemaVersion: 1,
+    fields: [...byId.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'zh-Hans-CN')),
+  };
+}
+
+/** 将旧名称建议和记录中出现的字段名迁移为默认文本定义；重复运行结果稳定。 */
+export function migrateLegacyFieldDefinitions({ definitions = null, fieldNames = [], records = [] } = {}) {
+  const normalized = normalizeFieldDefinitions(definitions || {});
+  const fields = [...normalized.fields];
+  const known = new Set(fields.flatMap(field => [field.name, ...(field.legacyNames || [])])
+    .map(name => cleanText(name, 60).normalize('NFKC').toLocaleLowerCase()));
+  const names = [
+    ...(Array.isArray(fieldNames) ? fieldNames : []),
+    ...(Array.isArray(records) ? records.flatMap(record =>
+      Array.isArray(record?.fields) ? record.fields.map(field => field?.name) : []) : []),
+  ];
+  for (const rawName of names) {
+    const name = cleanText(rawName, 60);
+    const key = name.normalize('NFKC').toLocaleLowerCase();
+    if (!name || known.has(key)) continue;
+    fields.push(normalizeFieldDefinition({
+      id: stableLegacyFieldId(name),
+      name,
+      type: 'text',
+      appliesTo: [...FIELD_MEDIA_TYPES],
+      visible: true,
+      filterable: true,
+      shortcutEligible: true,
+      order: 100 + fields.length,
+    }));
+    known.add(key);
+  }
+  return normalizeFieldDefinitions(fields);
+}
+
 /** 自定义字段（KeePass 风格的具名值）。永远保留，不随界面模板变化。 */
 export function normalizeFields(list) {
   if (!Array.isArray(list)) return [];
@@ -214,9 +336,10 @@ export function normalizeFields(list) {
     const name = cleanText(raw?.name, 60);
     if (!name) continue;
     out.push({
+      ...(typeof raw?.fieldId === 'string' && raw.fieldId ? { fieldId: cleanText(raw.fieldId, 100) } : {}),
       name,
       value: cleanText(raw?.value, 4000),
-      type: ['text', 'number', 'date', 'url'].includes(raw?.type) ? raw.type : 'text',
+      type: FIELD_TYPES.includes(raw?.type) ? raw.type : 'text',
     });
   }
   return out.slice(0, 60);
