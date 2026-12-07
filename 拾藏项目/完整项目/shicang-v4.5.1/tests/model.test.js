@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   normalizeRecord, newRecord, safeHttpUrl, normalizeTagList, resolveTextPayload,
   normalizeCategory, normalizeTag, formatSize, extOf, TYPES, STATUS,
-  normalizeFields, normalizeFieldDefinitions, migrateLegacyFieldDefinitions,
+  normalizeFields, normalizeFieldDefinitions, migrateLegacyFieldDefinitions, mergeFieldDefinitions,
 } from '../src/model.js';
 
 test('newRecord 提供完整默认字段', () => {
@@ -183,4 +183,21 @@ test('记录字段规范化保留稳定字段 ID 并兼容旧字段', () => {
     { fieldId: 'field-1', name: '作者', value: '甲', type: 'text' },
     { name: '旧字段', value: '旧值', type: 'text' },
   ]);
+});
+
+
+test('模板合并保留本机定义、添加新栏目并报告 ID 或名称冲突', () => {
+  const merged = mergeFieldDefinitions(
+    { fields: [{ id: 'field-author', name: '作者栏', type: 'text' }] },
+    { fields: [
+      { id: 'field-author', name: '作者栏目新名', type: 'text' },
+      { id: 'field-source', name: '来源备注', type: 'text' },
+      { id: 'field-duplicate', name: '作者栏', type: 'text' },
+    ] },
+  );
+  assert.equal(merged.added, 1);
+  assert.equal(merged.conflicts, 2);
+  assert.equal(merged.definitions.fields.find(field => field.id === 'field-author').name, '作者栏');
+  assert.ok(merged.definitions.fields.some(field => field.id === 'field-source'));
+  assert.equal(merged.definitions.fields.some(field => field.id === 'field-duplicate'), false);
 });
