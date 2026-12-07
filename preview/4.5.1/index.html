@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f4ee">
+<meta name="description" content="米仓 · 本地优先的个人收藏与资料库">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="米仓">
+<title>米仓 · 个人资料库</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="#library" data-nav="library">
+      <span class="brand-mark" id="brand-mark">米</span>
+      <span class="brand-text"><b>米仓</b><small>个人资料库</small></span>
+    </a>
+    <div class="top-actions">
+      <button class="icon-btn" id="help-btn" aria-label="使用说明" title="使用说明">?</button>
+      <span id="storage-badge" class="storage-badge" title="本地存储">本地</span>
+      <button class="icon-btn accent" id="quick-add" aria-label="新增收藏">＋</button>
+    </div>
+  </header>
+
+  <main id="app" class="main">
+    <!-- 资料库 -->
+    <section id="library-view" class="view active">
+      <div class="search-row">
+        <label class="searchbox">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="search" type="search" placeholder="搜索标题、作者、角色、标签、来源…" autocomplete="off" enterkeyhint="search">
+          <button id="clear-search" class="search-clear" aria-label="清空搜索" hidden>×</button>
+        </label>
+      </div>
+
+      <div id="quick-bar" class="quick-bar" aria-label="快捷入口"></div>
+
+      <div class="type-row">
+        <div class="type-tabs" id="type-tabs" role="tablist">
+          <button class="selected" data-type="all" role="tab">全部</button>
+          <button data-type="image" role="tab">图片</button>
+          <button data-type="video" role="tab">视频</button>
+          <button data-type="web" role="tab">网址</button>
+          <button data-type="text" role="tab">文本</button>
+        </div>
+        <button class="ghost-btn filter-toggle" id="toggle-filters">筛选<span id="filter-count" class="count-dot" hidden></span></button>
+      </div>
+
+      <div id="filter-panel" class="filter-panel hidden">
+        <div class="active-filter-chips" id="active-filter-chips"></div>
+        <div class="filter-grid" id="filter-groups"></div>
+        <div class="filter-foot">
+          <button class="text-btn" id="reset-filters">重置筛选</button>
+          <button class="text-btn" id="save-filter-shortcut">存为快捷入口</button>
+          <button class="text-btn" id="edit-filter-groups">自定义筛选组</button>
+        </div>
+      </div>
+
+      <div class="tag-chips" id="tag-chips"></div>
+      <div class="tag-more"><button class="text-btn" id="all-tags">全部标签 ›</button></div>
+
+      <div class="tool-row">
+        <span id="active-filter-label" class="active-filter">全部分类 · 最近修改</span>
+        <div class="density" id="density" aria-label="显示密度">
+          <button data-density="large">大</button>
+          <button data-density="medium" class="selected">中</button>
+          <button data-density="small">小</button>
+        </div>
+        <button class="text-btn" id="select-mode">选择</button>
+      </div>
+
+      <div id="bulk-bar" class="bulk-bar hidden">
+        <b id="selected-count">已选 0 条</b>
+        <div class="bulk-actions">
+          <button class="ghost-btn" id="bulk-all">全选</button>
+          <button class="ghost-btn" id="bulk-category">分类</button>
+          <button class="ghost-btn" id="bulk-status">状态</button>
+          <button class="ghost-btn" id="bulk-export">导出所选</button>
+          <button class="ghost-btn danger" id="bulk-delete">删除</button>
+          <button class="text-btn" id="cancel-select">取消</button>
+        </div>
+      </div>
+
+      <div class="summary-row">
+        <span id="library-summary">0 条收藏</span>
+        <button class="primary-btn compact" id="add-record">＋ 新增</button>
+      </div>
+
+      <div id="record-grid" class="record-grid medium"></div>
+
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-symbol">✳</div>
+        <h2 id="empty-title">这里还空着</h2>
+        <p id="empty-desc">添加图片组、视频、网址或文本资料。</p>
+        <button class="primary-btn" id="empty-add">添加第一条收藏</button>
+      </div>
+
+      <button id="load-more" class="load-more hidden">加载更多</button>
+    </section>
+
+    <!-- 分类标签 -->
+    <section id="manage-view" class="view">
+      <div class="section-heading">
+        <h1>分类与标签</h1>
+        <p>分类负责目录归属，标签负责交叉索引。</p>
+      </div>
+      <div class="manage-grid">
+        <section class="panel">
+          <div class="panel-head">
+            <div><h2>分类目录</h2><p>可以一直往下分层；任何一级都能直接收录。</p></div>
+            <button class="small-btn" id="add-category">＋ 添加</button>
+          </div>
+          <div class="manage-tools"><button class="text-btn" id="collapse-all-categories">全部收起</button><button class="text-btn" id="expand-all-categories">全部展开</button></div>
+          <div id="category-list" class="manage-list"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <div><h2>标签</h2><p>标签分组可以像文件夹一样多层嵌套，标签放在最里面一层。</p></div>
+            <div class="head-actions"><button class="small-btn" id="add-tag-group">＋ 分组</button><button class="small-btn" id="add-tag">＋ 标签</button></div>
+          </div>
+          <div class="manage-tools"><button class="text-btn" id="collapse-all-tags">全部收起</button><button class="text-btn" id="expand-all-tags">全部展开</button></div>
+          <div id="tag-list" class="manage-list"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 数据中心 -->
+    <section id="data-view" class="view">
+      <div class="section-heading">
+        <h1>数据中心</h1>
+        <p>资料保存在当前浏览器，不会自动上传。重要资料请定期导出。</p>
+      </div>
+      <div id="stats" class="stats-grid"></div>
+
+      <section class="panel data-panel">
+        <div class="panel-head">
+          <div><h2>导出与备份</h2><p>整库单包、分卷、仅数据，或只导出选中的记录。</p></div>
+          <button class="primary-btn compact" id="open-export">导出</button>
+        </div>
+        <div class="backup-hint" id="backup-hint">还没有备份记录。</div>
+        <div class="data-actions secondary-row">
+          <button class="ghost-btn" id="export-json">仅数据 JSON</button>
+          <button class="ghost-btn" id="export-selected-quick">导出所选记录</button>
+        </div>
+      </section>
+
+      <section class="panel data-panel">
+        <div class="panel-head">
+          <div><h2>导入与恢复</h2><p>支持分卷备份、旧版收藏索引；也能整文件夹导入。</p></div>
+          <button class="secondary-btn" id="import-backup">选择备份文件</button>
+          <input id="import-file" type="file" accept=".zip,.json,application/zip,application/json" multiple hidden>
+          <input id="import-folder" type="file" webkitdirectory directory multiple hidden>
+        </div>
+        <div class="data-actions secondary-row">
+          <button class="ghost-btn" id="import-folder-btn">选择整个文件夹</button>
+          <label class="check-row"><input type="checkbox" id="import-skip-assets"><span>只导入数据，不导入图片视频</span></label>
+          <label class="check-row"><span>导入方式</span>
+            <select id="import-mode" class="mini-select">
+              <option value="merge">合并（只加新的）</option>
+              <option value="overwrite">覆盖同 ID（保留本地独有）</option>
+              <option value="replace">整库恢复（替换成备份）</option>
+            </select>
+          </label>
+        </div>
+        <div id="import-message" class="inline-message"></div>
+        <div id="import-report" class="import-report hidden"></div>
+        <p class="hint">合并最安全；「覆盖同 ID」用备份里的版本替换同 ID 内容，但本地独有的记录会保留；「整库恢复」会先给当前数据拍一份快照，再整体替换，失败会自动倒回去。手机上建议连着充电器、留足存储空间。</p>
+      </section>
+
+      <section class="panel data-panel">
+        <div class="panel-head">
+          <div><h2>资料检查</h2><p>缺附件、悬空分类、没人引用的附件，都在这里查出来。</p></div>
+          <button class="small-btn" id="check-assets">开始检查</button>
+        </div>
+        <div id="integrity-result" class="integrity-result">尚未检查</div>
+        <div class="data-actions secondary-row">
+          <button class="ghost-btn" id="repair-assets" disabled>修复能修的部分</button>
+        </div>
+        <p class="hint">修复只会清掉悬空引用和没人引用的附件，不会去猜文件内容；真的缺了文件，只能重新导入对应的备份。</p>
+      </section>
+
+      <section class="panel data-panel">
+        <div class="panel-head">
+          <div><h2>导入前快照</h2><p id="snapshot-line">还没有快照。做「整库恢复」前会自动留一份。</p></div>
+          <div class="snapshot-actions">
+            <button class="small-btn" id="rollback-import" disabled>回滚上一次导入</button>
+            <button class="small-btn ghost" id="drop-snapshot" disabled>删除快照</button>
+          </div>
+        </div>
+        <p class="hint">快照存在单独的本地库里，不占收藏列表，也不会进备份。回滚会把记录、分类、标签和附件整体换回快照时的样子。</p>
+      </section>
+
+      <section class="panel data-panel">
+        <div class="panel-head">
+          <div><h2>回收站</h2><p id="trash-summary">删除的收藏会先进入回收站。</p></div>
+          <button class="small-btn" id="open-trash">查看回收站</button>
+        </div>
+      </section>
+
+      <section class="panel data-panel danger-zone">
+        <h2>危险操作</h2>
+        <p>清空会删除当前浏览器中米仓的全部记录、分类、标签和附件，且无法恢复。请先导出备份并确认可用。</p>
+        <button class="danger-btn" id="wipe-data">清空全部数据</button>
+      </section>
+    </section>
+
+    <!-- 设置 -->
+    <section id="settings-view" class="view">
+      <div class="section-heading">
+        <h1>设置</h1>
+        <p>只保留真正有用的选项。</p>
+      </div>
+
+      <section class="panel" data-settings="appearance" data-settings-title="外观" data-settings-desc="头像与名字、明暗主题、显示密度、壁纸与卡片">
+        <div class="setting-row avatar-row"><span>头像与名字<small>显示在左上角；不设头像就用「米」字</small></span>
+          <span class="avatar-preview" id="avatar-preview">米</span>
+          <button class="small-btn" id="pick-avatar">换头像</button>
+          <button class="ghost-btn" id="clear-avatar">清除</button>
+          <input id="avatar-file" type="file" accept="image/*" hidden>
+        </div>
+        <label class="setting-row"><span>界面外观<small>跟随系统或手动指定</small></span>
+          <select id="theme-setting"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
+        </label>
+        <label class="setting-row"><span>默认显示密度<small>只影响封面大小</small></span>
+          <select id="density-setting"><option value="large">大图</option><option value="medium">中图</option><option value="small">小图</option></select>
+        </label>
+        <label class="setting-row"><span>默认排序<small>资料库打开时的顺序</small></span>
+          <select id="sort-setting"></select>
+        </label>
+
+        <div class="panel-head">
+          <div><h2>背景与卡片</h2><p>壁纸只铺在最底层，卡片、列表、面板保持独立的浅底，文字始终清楚。</p></div>
+          <button class="small-btn" id="reset-appearance">恢复默认</button>
+        </div>
+        <label class="setting-row"><span>背景来源<small>不影响收藏数据，也不会被备份带走</small></span>
+          <select id="wallpaper-source">
+            <option value="none">不设壁纸</option>
+            <option value="color">纯色</option>
+            <option value="preset">内置渐变</option>
+            <option value="custom">自己的图片</option>
+          </select>
+        </label>
+        <div class="wallpaper-extra" id="wallpaper-color-row" hidden>
+          <span>背景色</span><input type="color" id="wallpaper-color" value="#eef2f6">
+        </div>
+        <div class="wallpaper-extra" id="wallpaper-preset-row" hidden>
+          <span>渐变</span>
+          <div class="preset-list" id="wallpaper-presets"></div>
+        </div>
+        <div class="wallpaper-extra" id="wallpaper-custom-row" hidden>
+          <button class="small-btn" id="pick-wallpaper">选择图片</button>
+          <button class="ghost-btn" id="clear-wallpaper">清除图片</button>
+          <input id="wallpaper-file" type="file" accept="image/*" hidden>
+          <small id="wallpaper-note" class="hint"></small>
+        </div>
+        <label class="setting-row"><span>卡片底色强度<small>越高越实；调低会透出壁纸，但最低也保证文字清楚</small></span>
+          <input type="range" id="card-strength" min="65" max="100" step="1" value="92">
+        </label>
+        <div class="wallpaper-preview" id="wallpaper-preview"><span>预览：卡片上的文字会保持清晰</span></div>
+      </section>
+
+      <section class="panel" data-settings="shortcuts" data-settings-title="快捷入口" data-settings-desc="搜索框下面那排按钮，一点直达常用视图">
+        <div class="panel-head">
+          <div><h2>快捷入口</h2><p>显示在搜索框下方，一点直达常用视图。</p></div>
+          <button class="small-btn" id="add-shortcut">＋ 添加入口</button>
+        </div>
+        <div id="shortcut-list" class="manage-list"></div>
+      </section>
+
+      <section class="panel" data-settings="fields" data-settings-title="编辑页与自定义字段" data-settings-desc="编辑页显示哪些块，以及字段名怎么加">
+        <div class="panel-head">
+          <div><h2>编辑界面</h2><p>决定每条收藏的编辑页显示哪些块；自定义字段永远可加。</p></div>
+          <button class="small-btn" id="edit-editor-layout">调整字段</button>
+        </div>
+        <p class="hint" id="editor-layout-summary">正在读取…</p>
+        <div class="field-name-editor">
+          <p class="block-title">常用字段名<small>筛选里的「自定义字段」就用这些名字</small></p>
+          <div id="field-name-list" class="field-name-list"></div>
+          <div class="field-name-add">
+            <input id="field-name-input" placeholder="例如 出版社、ISBN、购入价格" autocomplete="off">
+            <button class="small-btn" id="add-field-name">＋ 添加</button>
+          </div>
+          <button class="link-row" id="open-field-help"><span>自定义字段怎么用</span><small>字段名和「值」到底是什么，看这一页</small><i>›</i></button>
+        </div>
+      </section>
+
+      <section class="panel" data-settings="package" data-settings-title="程序本体" data-settings-desc="离线程序包、线上版、源码仓库">
+        <div class="panel-head">
+          <div><h2>程序本体</h2><p>换设备、给朋友、或者交给别人改，都从这里拿。</p></div>
+          <button class="small-btn" id="download-app-package">下载离线程序包</button>
+        </div>
+        <div class="link-list">
+          <button class="link-row" id="open-online-app"><span>打开线上版</span><small>可直接加到主屏幕</small><i>›</i></button>
+          <button class="link-row" id="copy-online-link"><span>复制线上版链接</span><small>发给别人或存到别处</small><i>›</i></button>
+          <button class="link-row" id="open-source-repo"><span>源码仓库</span><small>完整代码、文档与更新记录</small><i>›</i></button>
+          <button class="link-row" id="open-release-page"><span>下载完整源码包</span><small>含文档、测试与交接说明</small><i>›</i></button>
+        </div>
+        <p class="hint">离线程序包里没有你的收藏数据：数据和程序分开放，换设备时分别带走。</p>
+      </section>
+
+      <section class="panel" data-settings="docs" data-settings-title="说明中心" data-settings-desc="使用、数据、备份、隐私与常见问题">
+        <div class="panel-head">
+          <div><h2>说明中心</h2><p>使用、数据、备份、隐私与常见问题。</p></div>
+          <button class="small-btn" id="open-help">打开说明</button>
+        </div>
+        <div class="link-list">
+          <button class="link-row" data-doc="usage"><span>使用说明</span><small>从新增第一条收藏开始</small><i>›</i></button>
+          <button class="link-row" data-doc="data"><span>数据说明</span><small>字段含义、存储位置与格式</small><i>›</i></button>
+          <button class="link-row" data-doc="backup"><span>备份与导出</span><small>分卷、批量、网盘分享</small><i>›</i></button>
+          <button class="link-row" data-doc="faq"><span>常见问题</span><small>打不开、卡顿、换设备</small><i>›</i></button>
+        </div>
+        <div class="data-actions secondary-row">
+          <button class="ghost-btn" id="download-docs">下载全部说明（Markdown）</button>
+        </div>
+      </section>
+
+      <section class="panel" data-settings="cache" data-settings-title="应用与缓存" data-settings-desc="版本、检查更新、清理离线缓存、导出诊断">
+        <div class="panel-head">
+          <div><h2>应用与缓存</h2><p id="app-version-line">版本 4.5.0 · 离线可用 · 数据格式 v4</p></div>
+          <button class="small-btn" id="check-update">检查更新</button>
+        </div>
+        <div class="data-actions secondary-row">
+          <button class="ghost-btn" id="repair-cache">清理离线缓存并重载</button>
+          <button class="ghost-btn" id="export-logs">导出诊断信息</button>
+        </div>
+        <p class="hint" id="cache-line">代码缓存：—</p>
+        <p class="hint">清理离线缓存不会删除收藏和附件，只会让页面重新下载最新代码。装成 PWA 后，新版本通常会在下次打开时自动生效；也可以用上面的「检查更新」手动催一次。</p>
+      </section>
+
+      <section class="panel about-panel" data-settings="about" data-settings-title="关于米仓" data-settings-desc="版本与开发原则">
+        <h2>关于米仓</h2>
+        <div class="about-row"><div><b>版本</b><small>4.5.0 · 本地优先 · 数据格式 v4</small></div><span>2026</span></div>
+        <p class="hint">米仓不提供账号、云同步或自动抓取。所有资料都在你自己的浏览器里。</p>
+      </section>
+    </section>
+  </main>
+
+  <button class="fab" id="fab-add" aria-label="新增收藏">＋</button>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-nav="library"><span>▦</span><small>资料库</small></button>
+    <button class="nav-item" data-nav="manage"><span>⌘</span><small>分类标签</small></button>
+    <button class="nav-item" data-nav="data"><span>▤</span><small>数据中心</small></button>
+    <button class="nav-item" data-nav="settings"><span>⚙</span><small>设置</small></button>
+  </nav>
+</div>
+
+<!-- 编辑器 -->
+<dialog id="editor-dialog" class="sheet editor-sheet">
+  <form id="record-form" method="dialog" novalidate>
+    <div class="sheet-head">
+      <div><p class="eyebrow">COLLECTION</p><h2 id="editor-title">新增收藏</h2></div>
+      <button type="button" class="icon-btn close-editor" aria-label="关闭">×</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" id="record-id">
+      <label class="field"><span>标题 <i>必填</i></span>
+        <input id="title" maxlength="180" placeholder="给这条收藏起个名字" autocomplete="off">
+      </label>
+
+      <div class="field"><span>媒体类型</span>
+        <div class="type-picker">
+          <label><input type="radio" name="type" value="image" checked><span>▧ 图片组</span></label>
+          <label><input type="radio" name="type" value="video"><span>▶ 视频</span></label>
+          <label><input type="radio" name="type" value="web"><span>↗ 网址</span></label>
+          <label><input type="radio" name="type" value="text"><span>文 文本</span></label>
+        </div>
+      </div>
+
+      <div class="two-fields">
+        <label class="field"><span>作者 / 创作者</span><input id="author" maxlength="120" autocomplete="off"></label>
+        <label class="field"><span>来源</span><input id="source" maxlength="120" placeholder="网站、平台或出处" autocomplete="off"></label>
+      </div>
+
+      <label class="field" id="links-field"><span>来源网址（每行一个）</span>
+        <textarea id="links" rows="2" placeholder="https://…" spellcheck="false"></textarea>
+      </label>
+
+      <div class="field" id="files-field">
+        <span id="files-label">图片 / 视频附件</span>
+        <label class="file-drop" id="file-drop">
+          <input id="attachments" type="file" accept="image/*,video/*" multiple hidden>
+          <span class="file-drop-icon">＋</span>
+          <b>选择本地文件</b>
+          <small id="file-hint">原始文件保存在本机资料库；视频会尝试自动取封面</small>
+        </label>
+        <div id="existing-assets" class="existing-assets"></div>
+        <div class="video-tools" id="video-tools" hidden>
+          <button type="button" class="ghost-btn" id="video-poster">▶ 从视频里取一帧当封面</button>
+          <span class="hint">长视频不用整段看完：取一帧当封面，也可以另存成图片。</span>
+        </div>
+        <div class="video-mode" id="video-mode" hidden>
+          <p class="block-title">视频怎么存<small>600MB 的原片不必整段留下</small></p>
+          <label class="radio-line"><input type="radio" name="video-mode" value="full" checked><span><b>原样保存</b><small>完整文件，质量最好，占空间最多</small></span></label>
+          <label class="radio-line"><input type="radio" name="video-mode" value="clip"><span><b>只留一小段</b><small id="clip-support-note">截取指定秒数，转成 WebM</small></span></label>
+          <div class="clip-range hidden" id="clip-range">
+            <label class="field"><span>从第几秒开始</span><input id="clip-from" type="number" min="0" step="0.1" inputmode="decimal" value="0"></label>
+            <label class="field"><span>留多少秒</span><input id="clip-length" type="number" min="1" max="600" step="1" inputmode="numeric" value="8"></label>
+          </div>
+          <label class="radio-line"><input type="radio" name="video-mode" value="frames"><span><b>只留几张截图</b><small>不存视频，按时间均匀抽图</small></span></label>
+          <label class="field hidden" id="frame-count-field"><span>抽几张</span><input id="frame-count" type="number" min="1" max="24" value="3" inputmode="numeric"></label>
+          <p class="hint" id="video-mode-hint">保存时会显示进度，可以中途取消。</p>
+        </div>
+      </div>
+
+      <div class="field" id="text-field">
+        <span>文本内容</span>
+        <div class="text-import">
+          <button type="button" class="ghost-btn" id="import-text">导入 txt / md / html / epub / docx</button>
+          <span class="hint" id="text-import-note">电子书会按章节拆开，可以只留其中几章。</span>
+          <input id="text-file" type="file" accept=".txt,.md,.html,.htm,.epub,.docx,.pdf,text/plain" hidden>
+        </div>
+        <div id="chapter-list" class="chapter-list"></div>
+        <textarea id="text-content" rows="7" placeholder="小说、文章或其他文字资料"></textarea>
+      </div>
+
+      <div class="two-fields" id="category-row">
+        <label class="field"><span>分类目录</span><select id="category"><option value="">未分类</option></select></label>
+        <label class="field"><span>标签（逗号分隔）</span><input id="tags" placeholder="汉服, 摄影, 作品名" autocomplete="off"></label>
+      </div>
+      <label class="field" id="tag-group-field"><span>标签分组（新标签默认使用）</span><input id="tag-group" placeholder="例如：风格 / 题材 / 古风；留空为未分组" autocomplete="off" list="tag-group-options">
+          <datalist id="tag-group-options"></datalist></label>
+
+      <details class="more-fields">
+        <summary>更多信息（状态、评分、作品、本地位置、版权）</summary>
+        <div class="details-body">
+          <label class="field"><span>作品 / IP</span><input id="series" autocomplete="off"></label>
+          <div class="two-fields">
+            <label class="field"><span>发现日期</span><input id="found-at" type="date"></label>
+            <label class="field"><span>状态</span><select id="status"></select></label>
+          </div>
+          <div class="two-fields">
+            <label class="field"><span>评分</span>
+              <select id="rating">
+                <option value="0">不评</option><option value="1">★</option><option value="2">★★</option>
+                <option value="3">★★★</option><option value="4">★★★★</option><option value="5">★★★★★</option>
+              </select>
+            </label>
+            <label class="field"><span>版权标记</span><select id="rights"></select></label>
+          </div>
+          <label class="field"><span>本地位置（文件实际存放位置）</span><input id="local-path" placeholder="Download/收藏/…" autocomplete="off"></label>
+          <div class="two-fields">
+            <label class="field"><span>图片数量（原始数量）</span><input id="image-count" type="number" min="0" inputmode="numeric"></label>
+            <label class="field"><span>视频数量（原始数量）</span><input id="video-count" type="number" min="0" inputmode="numeric"></label>
+          </div>
+          <label class="field"><span>数量备注</span><input id="quantity-note" placeholder="例如：100P3V" autocomplete="off"></label>
+          <label class="field"><span>出镜者 / 角色（逗号分隔）</span><input id="subjects" placeholder="人物、角色名称" autocomplete="off"></label>
+          <div class="two-fields">
+            <label class="field"><span>预览片段 起（秒）</span><input id="clip-start" type="number" min="0" step="0.1" inputmode="decimal" placeholder="留空为从头"></label>
+            <label class="field"><span>预览片段 止（秒）</span><input id="clip-end" type="number" min="0" step="0.1" inputmode="decimal" placeholder="留空为全片"></label>
+          </div>
+        </div>
+      </details>
+      <p class="hint">附件数量与「原始数量」分开统计：前者是你实际存进来的文件，后者是作品原本的数量。</p>
+
+      <div class="field" id="custom-fields-field">
+        <span>自定义字段 <i>像填表格：左边写「叫什么」，右边写「内容」</i>
+          <button type="button" class="mini-help" id="open-field-help-editor" aria-label="自定义字段怎么用">?</button>
+        </span>
+        <div id="custom-fields" class="custom-fields"></div>
+        <p class="cf-empty" id="custom-fields-empty">还没有自定义字段。例如：字段名 <b>出版社</b>，值 <b>中华书局</b>；或者字段名 <b>ISBN</b>，值 <b>9787101003048</b>。</p>
+        <datalist id="field-name-options"></datalist>
+        <button type="button" class="ghost-btn" id="add-field">＋ 添加一个字段</button>
+        <p class="hint">字段名可以复用（会出现在这个下拉列表里），筛选里的「自定义字段」就是按「字段名 + 值」找。</p>
+      </div>
+
+      <label class="field" id="note-field"><span>备注</span><textarea id="note" rows="3" placeholder="补充说明、检索线索……"></textarea></label>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="secondary-btn close-editor">取消</button>
+      <button type="submit" class="primary-btn" id="save-record">保存收藏</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 详情 -->
+<dialog id="detail-dialog" class="sheet detail-sheet">
+  <div id="detail-content" class="detail-content"></div>
+</dialog>
+
+<!-- 图片查看 -->
+<dialog id="viewer-dialog" class="viewer-modal">
+  <button class="viewer-close" id="viewer-close" aria-label="关闭">×</button>
+  <button class="viewer-nav prev" id="viewer-prev" aria-label="上一张">‹</button>
+  <img id="viewer-image" alt="收藏图片">
+  <button class="viewer-nav next" id="viewer-next" aria-label="下一张">›</button>
+  <div class="viewer-toolbar">
+    <button id="viewer-zoom-out" aria-label="缩小">−</button>
+    <button id="viewer-zoom-reset">适应</button>
+    <button id="viewer-zoom-in" aria-label="放大">＋</button>
+    <span id="viewer-counter" class="viewer-counter"></span>
+  </div>
+</dialog>
+
+<!-- 说明中心 -->
+<dialog id="help-dialog" class="sheet help-sheet">
+  <div class="sheet-head">
+    <div><p class="eyebrow">DOCUMENTATION</p><h2>说明中心</h2></div>
+    <button type="button" class="icon-btn close-help" aria-label="关闭">×</button>
+  </div>
+  <div class="help-layout">
+    <nav id="help-nav" class="help-nav"></nav>
+    <article id="help-body" class="help-body"></article>
+  </div>
+  <div class="sheet-foot help-foot">
+    <button class="ghost-btn" id="download-current-doc">下载本篇</button>
+    <button class="primary-btn" id="close-help-btn">知道了</button>
+  </div>
+</dialog>
+
+<!-- 通用弹层 -->
+<dialog id="simple-dialog" class="sheet compact-sheet">
+  <div id="simple-content"></div>
+</dialog>
+
+<!-- 导出 -->
+<dialog id="export-dialog" class="sheet compact-sheet export-sheet">
+  <div class="sheet-head">
+    <div><p class="eyebrow">EXPORT</p><h2>导出与备份</h2></div>
+    <button type="button" class="icon-btn close-export" aria-label="关闭">×</button>
+  </div>
+  <div class="sheet-body" id="export-body">
+    <div class="export-options" id="export-options">
+      <label class="radio-card">
+        <input type="radio" name="export-mode" value="full" checked>
+        <div><b>完整备份 · 单包</b><small>全部记录与附件打成一个 ZIP，适合 1GB 以内</small></div>
+      </label>
+      <label class="radio-card">
+        <input type="radio" name="export-mode" value="split">
+        <div><b>完整备份 · 分卷</b><small>大资料库推荐，按体积切成多个 ZIP</small></div>
+      </label>
+      <label class="radio-card">
+        <input type="radio" name="export-mode" value="selection">
+        <div><b>导出所选记录</b><small id="selection-note">先到资料库进入选择模式，勾选要导出的条目</small></div>
+      </label>
+      <label class="radio-card">
+        <input type="radio" name="export-mode" value="json">
+        <div><b>仅数据 JSON</b><small>不含图片视频，体积极小，适合日常备份索引</small></div>
+      </label>
+    </div>
+    <label class="field" id="part-size-field" hidden><span>每卷大小</span><select id="part-size"></select></label>
+    <div class="export-estimate" id="export-estimate"></div>
+    <div class="progress hidden" id="export-progress">
+      <div class="progress-bar"><i id="export-progress-bar"></i></div>
+      <p id="export-progress-text">准备中…</p>
+    </div>
+    <div id="export-result" class="export-result hidden"></div>
+  </div>
+  <div class="sheet-foot">
+    <button class="secondary-btn close-export">关闭</button>
+    <button class="primary-btn" id="start-export">开始导出</button>
+  </div>
+</dialog>
+
+<!-- 快捷入口编辑 -->
+<dialog id="shortcut-dialog" class="sheet compact-sheet">
+  <form id="shortcut-form" method="dialog">
+    <div class="sheet-head">
+      <div><p class="eyebrow">SHORTCUT</p><h2 id="shortcut-title">添加快捷入口</h2></div>
+      <button type="button" class="icon-btn close-shortcut" aria-label="关闭">×</button>
+    </div>
+    <div class="sheet-body">
+      <label class="field"><span>名称</span><input id="shortcut-label" maxlength="12" placeholder="例如：待整理" required></label>
+      <label class="field"><span>图标（一个字符，可留空）</span><input id="shortcut-icon" maxlength="2" placeholder="◆"></label>
+      <label class="field"><span>动作</span>
+        <select id="shortcut-kind">
+          <option value="view">切换到页面</option>
+          <option value="search">填入搜索词</option>
+          <option value="filter">套用筛选</option>
+          <option value="url">打开网址</option>
+        </select>
+      </label>
+      <label class="field" id="shortcut-view-field"><span>目标页面</span>
+        <select id="shortcut-view"><option value="library">资料库</option><option value="manage">分类标签</option><option value="data">数据中心</option><option value="settings">设置</option></select>
+      </label>
+      <label class="field hidden" id="shortcut-search-field"><span>搜索词</span><input id="shortcut-search" placeholder="例如：汉服"></label>
+      <div class="hidden" id="shortcut-filter-field">
+        <div class="two-fields">
+          <label class="field"><span>类型</span><select id="shortcut-type"><option value="">全部</option><option value="image">图片</option><option value="video">视频</option><option value="web">网址</option><option value="text">文本</option></select></label>
+          <label class="field"><span>状态</span><select id="shortcut-status"></select></label>
+        </div>
+        <label class="field"><span>分类</span><select id="shortcut-category"><option value="">不限</option></select></label>
+        <label class="field"><span>标签（可选）</span><select id="shortcut-tag"><option value="">不限</option></select></label>
+      </div>
+      <label class="field hidden" id="shortcut-url-field"><span>网址</span><input id="shortcut-url" placeholder="https://…" inputmode="url"></label>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="secondary-btn close-shortcut">取消</button>
+      <button type="submit" class="primary-btn">保存入口</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<noscript><p style="padding:24px">米仓需要启用 JavaScript 才能运行。</p></noscript>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

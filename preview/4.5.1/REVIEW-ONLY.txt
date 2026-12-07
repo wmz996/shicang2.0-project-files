@@ -1,0 +1,5 @@
+米仓 4.5.1 独立在线审查副本
+
+此目录仅用于测试。IndexedDB 名称为 shicang_library_review_451，与正式版 4.5.0 隔离；localStorage 键和 Service Worker 缓存也使用独立前缀。
+
+正式版 4.5.0 位于站点根目录，未修改。
