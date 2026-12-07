@@ -1276,6 +1276,22 @@ function applyEditorLayout() {
   }
   const tagGroup = $('#tag-group-field');
   if (tagGroup) tagGroup.classList.toggle('hidden', hide('category'));
+  const builtinVisibility = [
+    ['builtin:title', '#title', 'title'],
+    ['builtin:type', '.type-picker', 'type'],
+    ['builtin:author', '#author', 'author'],
+    ['builtin:source', '#source', 'author'],
+    ['builtin:category', '#category', 'category'],
+    ['builtin:tags', '#tags', 'category'],
+    ['builtin:series', '#series', 'more'],
+    ['builtin:status', '#status', 'more'],
+    ['builtin:foundAt', '#found-at', 'more'],
+  ];
+  for (const [id, selector, block] of builtinVisibility) {
+    const field = fieldDefinitionForId(id);
+    const element = $(selector)?.closest('.field');
+    if (element) element.classList.toggle('hidden', hide(block) || field?.visible === false);
+  }
 }
 
 /* ---------- 程序包 ---------- */
@@ -1376,7 +1392,7 @@ function readCustomFields() {
       const name = (row.querySelector('[data-field-part="name"]')?.value || '').trim();
       const definition = fieldDefinitionForName(name);
       return {
-        ...(definition ? { fieldId: definition.id } : {}),
+        ...(definition?.kind === 'custom' ? { fieldId: definition.id } : {}),
         name,
         value: (row.querySelector('[data-field-part="value"]')?.value || '').trim(),
         type: row.dataset.type || definition?.type || 'text',
