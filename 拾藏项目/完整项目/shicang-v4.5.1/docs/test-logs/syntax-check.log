@@ -3,11 +3,14 @@ CHECK src/backup.js
 CHECK src/db.js
 CHECK src/docs.js
 CHECK src/importer.js
-/home/runner/work/shicang2.0-project-files/shicang2.0-project-files/拾藏项目/完整项目/shicang-v4.5.1/src/importer.js:83
-    const attr = key => (item.match(new RegExp(key + '=["\\']([^"\\']+)["\\']', 'i')) || [])[1] || '';
-                                                     ^^^^^^^
-
-SyntaxError: missing ) after argument list
-    at checkSyntax (node:internal/main/check_syntax:74:5)
-
-Node.js v20.20.2
+CHECK src/media.js
+CHECK src/merge.js
+CHECK src/model.js
+CHECK src/platform.js
+CHECK src/safety.js
+CHECK src/zip.js
+CHECK tests/importer.test.js
+CHECK tests/merge.test.js
+CHECK tests/model.test.js
+CHECK tests/zip.test.js
+All local static imports resolve.
