@@ -620,8 +620,9 @@ function valuesForRecordField(record, name) {
   if (key === 'content.foundAt' || name === '发现日期') return [c.foundAt];
   const names = new Set([name, ...(definition?.legacyNames || [])]);
   if (definition) names.add(definition.name);
-  return (record.fields || []).filter(field =>
-    (definition && field.fieldId === definition.id) || names.has(field.name)
+  return (record.fields || []).filter(field => definition
+    ? (field.fieldId ? field.fieldId === definition.id : names.has(field.name))
+    : field.name === name
   ).map(field => field.value);
 }
 function fieldValuesOf(name, excludeGroupIndex = -1) {
