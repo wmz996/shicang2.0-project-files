@@ -42,8 +42,8 @@ const DEFAULT_SHORTCUTS = [
 const DEFAULT_FILTER_GROUPS = ['type', 'category', 'status', 'field', 'sort', 'tag'];
 export const FILTER_DIMENSIONS = {
   type: { label: '类型' }, category: { label: '分类' }, status: { label: '状态' },
-  rights: { label: '版权' }, sort: { label: '排序' }, tag: { label: '标签' },
-  rating: { label: '评分' }, field: { label: '自定义' },
+  sort: { label: '排序' }, tag: { label: '标签' },
+  rating: { label: '评分' }, field: { label: '字段' },
 };
 // 编辑页可以被隐藏的块；自定义字段和保存按钮永远在，这是「留个口子」。
 const EDITOR_BLOCKS = [
@@ -3400,7 +3400,7 @@ async function boot() {
   await loadShortcuts();
   loadCollapse();
   const savedGroups = await getMeta('filterGroups');
-  if (Array.isArray(savedGroups) && savedGroups.length === 6) state.filterGroups = savedGroups.map(key => key === 'rights' ? 'field' : key);
+  if (Array.isArray(savedGroups) && savedGroups.length) state.filterGroups = savedGroups.map(key => key === 'rights' ? 'field' : key).filter(key => FILTER_DIMENSIONS[key]);
   const savedTagGroups = await getMeta('tagGroups');
   if (Array.isArray(savedTagGroups) && !state.tagGroups.length) state.tagGroups = savedTagGroups.map(String).filter(Boolean);
   const savedFieldNames = await getMeta('fieldNames');

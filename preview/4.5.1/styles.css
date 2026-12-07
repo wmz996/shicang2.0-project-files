@@ -5,7 +5,7 @@
   --card: #fffdf8;
   --ink: #211d18;
   --ink-2: #5d564c;
-  --ink-3: #8d8476;
+  --ink-3: #70675d;
   --line: #e3ddd0;
   --line-strong: #d3cab9;
   --accent: #b4552d;
@@ -28,7 +28,7 @@
   --card: #1e1b16;
   --ink: #f2ede3;
   --ink-2: #c3bbae;
-  --ink-3: #928979;
+  --ink-3: #a99f90;
   --line: #302a22;
   --line-strong: #453d31;
   --accent: #e08a5f;
@@ -48,7 +48,7 @@
     --card: #1e1b16;
     --ink: #f2ede3;
     --ink-2: #c3bbae;
-    --ink-3: #928979;
+    --ink-3: #a99f90;
     --line: #302a22;
     --line-strong: #453d31;
     --accent: #e08a5f;
@@ -1618,3 +1618,7 @@ body.has-home-wallpaper #library-view .filter-panel {
   #library-view .type-tabs button:not([data-type="all"]) { min-height: 38px; padding: 6px 3px; font-size: 12px; }
   #library-view .type-tabs button.type-all { padding: 2px 4px; font-size: 9px; }
 }
+
+
+/* Text hierarchy uses opaque theme tokens rather than opacity over wallpaper. */
+body.has-wallpaper, body.has-home-wallpaper { text-rendering: optimizeLegibility; }
